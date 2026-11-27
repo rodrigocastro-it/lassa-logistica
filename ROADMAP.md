@@ -458,3 +458,43 @@ desvio) e devolveu itinerário com sequência e distância.
    novo"/"cliente recorrente que sumiu" num lugar só, já que o outro
    projeto faz isso de forma mais completa (por cliente, não só por
    cidade). Decisão de arquitetura que o Rodrigo precisa validar antes.
+
+## Integração com a viabilidade do outro projeto (2026-11-27, aprovado pelo Rodrigo)
+
+Confirmado: usar o `/api/memoria/cargas/viabilidade` do
+`lassa-painel-comercial-bd` em vez de manter uma lógica paralela de
+comparação por cliente aqui (ver seção anterior).
+
+Implementado:
+- `backend/src/services/memoriaClient.js`: cliente HTTP pro outro
+  backend (`buscarViabilidadeCarga`, `buscarFatos`). Sempre tolerante a
+  falha -- se `MEMORIA_API_URL` não estiver configurada, ou o outro
+  serviço estiver fora do ar/der timeout (8s), devolve `null` em vez de
+  derrubar a avaliação local, que continua funcionando sozinha com ou sem
+  a memória disponível.
+- `GET /planejamento/viabilidade/:caId` -- proxy fino pro endpoint de
+  lá, devolvendo 503 com mensagem clara se não estiver configurado.
+- `docker-compose.yml`: `extra_hosts: host.docker.internal:host-gateway`
+  no backend -- os dois projetos rodam em containers Docker separados na
+  mesma instância, então precisa dessa rota especial pra um alcançar o
+  outro (mesmo padrão que o painel comercial já usa pro caminho inverso,
+  ver `LOGISTICA_API_URL` no `.env.example` dele).
+- Botão novo "Viabilidade (memória + WiBi)" no Planejamento de Carga,
+  junto de "Avaliar" e "Comparar com histórico" (mantido -- funciona sem
+  depender do outro projeto, serve de fallback leve).
+
+**Configuração necessária em produção** (`backend/.env` do
+lassa-logistica, ver `.env.example`):
+```
+MEMORIA_API_URL=http://host.docker.internal:8787/api/memoria
+MEMORIA_API_TOKEN=<o mesmo valor do .env do painel comercial>
+```
+O token é o que já está (ou vai ser definido) em `MEMORIA_API_TOKEN` no
+`.env` do servidor onde o `lassa-painel-comercial-bd` roda -- não é algo
+gerado automaticamente, é uma string que o próprio Rodrigo escolhe. Se
+estiver em branco lá, as chamadas passam sem token (funciona, mas sem essa
+proteção extra); recomendado preencher os dois com o mesmo valor.
+
+Testado: `memoriaClient` não quebra sem configuração nem com o serviço
+fora do ar (confirmado com fetch real e mockado); build do frontend
+limpo.

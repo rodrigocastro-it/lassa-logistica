@@ -13,6 +13,7 @@ const { distanciaHaversineKm } = require('../services/routeOptimizer');
 const { getCargaParaAvaliacao, listarVendasSemCarga } = require('../services/wibiCargaService');
 const { listarRotas, identificarRotaPorNome } = require('../services/rotasConhecidasService');
 const { compararComHistorico } = require('../services/historicoRotaService');
+const { buscarViabilidadeCarga } = require('../services/memoriaClient');
 const { otimizarSequencia } = require('../services/routeOptimizer');
 
 const router = express.Router();
@@ -186,6 +187,32 @@ router.get('/avaliar-rota/:rotaId', asyncHandler(async (req, res) => {
         console.error('Erro ao avaliar rota por vendas pendentes:', err);
         res.status(502).json({ erro: 'Falha ao consultar o WiBi.' });
     }
+}));
+
+// Viabilidade de carga de verdade -- não reimplementada aqui, chama o
+// lassa-painel-comercial-bd (decisão confirmada com o Rodrigo em
+// 2026-11-27): compara por CLIENTE em comum com cargas parecidas (mais
+// preciso que por cidade), usa a rota oficial do WiBi (t_roteiro) e já
+// cruza com os fatos extraídos do WhatsApp por cidade. Ver memoriaClient.js
+// pra configuração (MEMORIA_API_URL/MEMORIA_API_TOKEN) e o que acontece se
+// o outro serviço não estiver configurado/disponível.
+router.get('/viabilidade/:caId', asyncHandler(async (req, res) => {
+    const caId = parseInt(req.params.caId, 10);
+    if (!Number.isInteger(caId)) {
+        return res.status(400).json({ erro: 'Número de carga inválido.' });
+    }
+    const anteriores = req.query.anteriores ? parseInt(req.query.anteriores, 10) : undefined;
+
+    const resultado = await buscarViabilidadeCarga(caId, { anteriores });
+    if (!resultado) {
+        return res.status(503).json({
+            erro: 'Não consegui consultar a viabilidade (painel comercial não configurado ou fora do ar). Configure MEMORIA_API_URL/MEMORIA_API_TOKEN em backend/.env.'
+        });
+    }
+    if (resultado.error) {
+        return res.status(404).json({ erro: resultado.error });
+    }
+    res.json(resultado);
 }));
 
 router.get('/rotas-conhecidas', asyncHandler(async (req, res) => {

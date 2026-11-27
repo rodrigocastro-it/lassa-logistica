@@ -26,6 +26,10 @@ export default function Planejamento() {
     const [carregandoHistorico, setCarregandoHistorico] = useState(false);
     const [erroHistorico, setErroHistorico] = useState('');
 
+    const [viabilidade, setViabilidade] = useState(null);
+    const [carregandoViabilidade, setCarregandoViabilidade] = useState(false);
+    const [erroViabilidade, setErroViabilidade] = useState('');
+
     const [rotasConhecidas, setRotasConhecidas] = useState([]);
     const [rotaEscolhidaId, setRotaEscolhidaId] = useState('');
     const [resultadoRota, setResultadoRota] = useState(null);
@@ -95,6 +99,20 @@ export default function Planejamento() {
             setErroHistorico(err.message);
         } finally {
             setCarregandoHistorico(false);
+        }
+    }
+
+    async function verificarViabilidade() {
+        setErroViabilidade('');
+        setCarregandoViabilidade(true);
+        setViabilidade(null);
+        try {
+            const resultado = await api.viabilidadeCarga(parseInt(numeroCarga, 10));
+            setViabilidade(resultado);
+        } catch (err) {
+            setErroViabilidade(err.message);
+        } finally {
+            setCarregandoViabilidade(false);
         }
     }
 
@@ -169,10 +187,73 @@ export default function Planejamento() {
                         >
                             {carregandoHistorico ? 'Comparando...' : 'Comparar com histórico'}
                         </button>
+                        <button
+                            type="button"
+                            onClick={verificarViabilidade}
+                            disabled={!numeroCarga || carregandoViabilidade}
+                            className="bg-white border border-lassa-profundo text-lassa-profundo hover:bg-lassa-leve/10 transition-colors rounded-lg px-4 py-2 disabled:opacity-50"
+                        >
+                            {carregandoViabilidade ? 'Consultando...' : 'Viabilidade (memória + WiBi)'}
+                        </button>
                     </form>
 
                     {erroAvaliacao && <p className="text-lassa-vermelho text-sm">{erroAvaliacao}</p>}
                     {erroHistorico && <p className="text-lassa-vermelho text-sm">{erroHistorico}</p>}
+                    {erroViabilidade && <p className="text-lassa-vermelho text-sm">{erroViabilidade}</p>}
+
+                    {viabilidade && (
+                        <div className="border-t pt-4 space-y-3">
+                            <p className="text-sm font-semibold text-gray-700">
+                                Viabilidade — carga #{viabilidade.carga.numero} ({viabilidade.carga.roteiro || 'sem roteiro'})
+                            </p>
+                            <p className="text-sm text-gray-600">
+                                {viabilidade.resumo.clientes} cliente(s) · valor R$ {viabilidade.resumo.valor.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                                {viabilidade.resumo.mediaValorParecidas != null && (
+                                    <> · média das cargas parecidas: R$ {viabilidade.resumo.mediaValorParecidas.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</>
+                                )}
+                                {viabilidade.resumo.lotacao != null && <> · lotação {viabilidade.resumo.lotacao}%</>}
+                            </p>
+
+                            <div className="divide-y">
+                                {viabilidade.clientes.map((c) => (
+                                    <div key={c.codigoCliente} className="py-2 flex items-start justify-between gap-3 flex-wrap">
+                                        <div>
+                                            <p className="font-medium text-gray-800">
+                                                {c.cliente} <span className="text-sm text-gray-400 font-normal">— {c.cidade}</span>
+                                            </p>
+                                            <p className="text-sm text-gray-600">
+                                                R$ {c.valor.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                                                {c.mediaAnterior != null && ` · média anterior R$ ${c.mediaAnterior.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`}
+                                                {` · ${c.vezesNasParecidas}/${c.cargasParecidas} cargas parecidas`}
+                                            </p>
+                                            {c.alertas.length > 0 && (
+                                                <p className="text-sm text-lassa-vermelho">{c.alertas.join(' · ')}</p>
+                                            )}
+                                        </div>
+                                        <span className={`text-xs px-2 py-1 rounded-full whitespace-nowrap ${
+                                            c.sinal === 'atencao' ? 'bg-lassa-vermelho/10 text-lassa-vermelho'
+                                                : c.sinal === 'novo' ? 'bg-yellow-100 text-yellow-800'
+                                                : c.sinal === 'acima' ? 'bg-lassa-leve/20 text-lassa-profundo'
+                                                : 'bg-green-100 text-green-800'
+                                        }`}>
+                                            {c.sinal}
+                                        </span>
+                                    </div>
+                                ))}
+                            </div>
+
+                            {viabilidade.cidades.some((c) => c.memoria.length > 0) && (
+                                <div className="pt-2 border-t">
+                                    <p className="text-sm font-semibold text-gray-700 mb-1">O que a memória do WhatsApp sabe sobre essas cidades:</p>
+                                    {viabilidade.cidades.filter((c) => c.memoria.length > 0).map((c) => (
+                                        <div key={c.cidade} className="text-sm text-gray-600">
+                                            <strong>{c.cidade}:</strong> {c.memoria.map((f) => f.fato).join(' · ')}
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    )}
 
                     {historico && (
                         <div className="border-t pt-4 space-y-3">

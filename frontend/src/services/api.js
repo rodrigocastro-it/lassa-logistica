@@ -75,6 +75,7 @@ export const api = {
         request(`/planejamento/regioes/${id}`, { method: 'DELETE', auth: false }),
     avaliarCarga: (caId) => request(`/planejamento/avaliar-carga/${caId}`, { auth: false }),
     compararHistorico: (caId) => request(`/planejamento/comparar-historico/${caId}`, { auth: false }),
+    viabilidadeCarga: (caId) => request(`/planejamento/viabilidade/${caId}`, { auth: false }),
     listarRotasConhecidas: () => request('/planejamento/rotas-conhecidas', { auth: false }),
     avaliarRotaAutomatico: (rotaId, dataInicio, dataFim) => {
         const params = new URLSearchParams();
