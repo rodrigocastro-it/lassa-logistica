@@ -546,3 +546,37 @@ precisarmos calcular por distância pra uma rota que não sai de Sobral
 sem ter um mínimo fixo cadastrado, o sistema vai calcular errado (usando
 Sobral como origem sempre) -- ainda não existe suporte a "origem
 alternativa por rota".
+
+## Simplificação da UI do Planejamento de Carga (2026-11-27)
+
+Feedback direto do Rodrigo depois de testar com uma carga real (56
+clientes): a tela virou "bagunça de tantas funcionalidades" — três
+botões (Avaliar / Comparar com histórico / Viabilidade) fazendo coisas
+parecidas, texto da memória repetido palavra por palavra pra cada cidade
+da mesma rota, lista enorme de 56 clientes sem hierarquia visual. Quem
+usa (ele e a Nina, que não entende de sistema) precisa de **simples e
+funcional**, não de todas as opções técnicas visíveis o tempo todo.
+
+Mudanças:
+- **Um botão só** ("Avaliar"): tenta a Viabilidade (memória + WiBi)
+  primeiro; se o painel comercial estiver fora do ar ou sem configurar,
+  cai sozinho pro cálculo simples por cidade, sem mostrar erro
+  assustador -- só um aviso discreto de que é o modo simples.
+- **Clientes "habituais" (sem alerta) ficam escondidos** atrás de um
+  "+ mostrar N clientes" -- só aparecem de cara os que merecem atenção
+  (novo, acima da média, voltou com devolução). Numa carga de 56
+  clientes isso reduziu pra ~17 visíveis por padrão.
+- **Fatos da memória deduplicados**: antes repetia o mesmo parágrafo
+  gigante da rota uma vez por cidade (6x o mesmo texto); agora aparece
+  uma vez só.
+- **"Comparar com histórico" removido da tela** (o botão separado, não a
+  rota no backend) -- a Viabilidade já cobre o mesmo caso de forma
+  melhor (por cliente, não só por cidade), manter os dois só confundia.
+- **Calculadora manual, custo/margem e cronograma de regiões** viraram
+  uma seção "⚙ Configurações avançadas", fechada por padrão -- raramente
+  usada no dia a dia, não precisa competir visualmente com o fluxo
+  principal.
+
+A tela principal agora é: número da carga → um botão → resultado. O
+"Montar itinerário sem número de carga" continua visível (é um fluxo
+diferente, não unificável com o de cima), mas com descrição mais curta.
