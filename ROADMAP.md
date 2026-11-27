@@ -580,3 +580,45 @@ Mudanças:
 A tela principal agora é: número da carga → um botão → resultado. O
 "Montar itinerário sem número de carga" continua visível (é um fluxo
 diferente, não unificável com o de cima), mas com descrição mais curta.
+
+## Veredito em destaque + correção do "cliente novo" (2026-11-27)
+
+Duas coisas que o Rodrigo pediu depois de testar a carga #28339 real:
+
+**1. Desconfiança sobre os "clientes novos" -- corrigida na raiz.**
+O `buscarViabilidadeCarga` (no `lassa-painel-comercial-bd`) só compara
+com cargas "parecidas" (que exigem >=3 clientes em comum, dentro de 120
+dias) -- um cliente podia comprar sempre, só que numa combinação de
+rota/período que nunca batia esse critério, e aparecer como "novo" sem
+ser. Corrigido lá (`lib/memoria/viabilidadeCarga.js`): agora, pra cada
+cliente marcado "novo" pela comparação estreita, uma segunda consulta
+verifica o HISTÓRICO COMPLETO (qualquer carga, qualquer rota, sem limite
+de dias). Se achar compra anterior, vira `novo_na_rota` (com alerta
+mostrando há quantas cargas e desde quando); só fica `novo` de verdade
+quando não há nenhuma compra em lugar nenhum. Testado com pool simulado,
+sem precisar do WiBi real.
+
+**2. A tela tinha virado só alertas, sem responder "compensa ou não".**
+Antes, o botão só tentava a Viabilidade (rica em alertas de cliente, mas
+sem mínimo/veredito nenhum) e só caía pro cálculo de mínimo se a
+Viabilidade falhasse. Resultado: quando a Viabilidade funcionava (o caso
+normal depois de configurada), a pergunta principal ("vale a pena mandar
+essa carga?") não tinha resposta na tela, só uma lista de clientes com
+tag de cor.
+
+Agora o botão sempre busca os dois, e cada um tem seu papel bem
+definido:
+- **Veredito** (`avaliarCarga`, sempre tentado primeiro, baseado em
+  mínimo real cadastrado + desvio por distrito): aparece como **card
+  grande, verde ou vermelho**, por cidade/rota -- "✓ Compensa (+R$X)" ou
+  "✗ Não compensa (falta R$X)", com "⚠ Mas NÃO leva: cidade A, cidade B"
+  quando algum distrito não compensa o desvio dentro da rota que bate.
+  Essa é a resposta objetiva que o Rodrigo pediu ("compensa, não
+  compensa, compensa tudo menos o cliente/cidade X").
+- **Atenção por cliente** (`viabilidadeCarga`, opcional): continua
+  embaixo, só com quem tem alerta de verdade (novo de verdade, já
+  comprou mas noutra rota, valor muito acima do normal, voltou com
+  devolução) -- os "habituais" continuam escondidos atrás do "+ mostrar".
+
+Testado: build do frontend limpo; lógica de reclassificação do cliente
+novo validada com cenários sintéticos no painel comercial.

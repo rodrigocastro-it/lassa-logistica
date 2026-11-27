@@ -8,8 +8,17 @@ const DIAS = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sáb
 const COR_SINAL = {
     atencao: 'bg-lassa-vermelho/10 text-lassa-vermelho',
     novo: 'bg-yellow-100 text-yellow-800',
+    novo_na_rota: 'bg-lassa-leve/20 text-lassa-profundo',
     acima: 'bg-lassa-leve/20 text-lassa-profundo',
     habitual: 'bg-green-100 text-green-800'
+};
+
+const LABEL_SINAL = {
+    atencao: 'atenção',
+    novo: 'novo de verdade',
+    novo_na_rota: 'já comprou, outra rota',
+    acima: 'acima do normal',
+    habitual: 'habitual'
 };
 
 function formatarReais(v) {
@@ -35,7 +44,8 @@ export default function Planejamento() {
     const [numeroCarga, setNumeroCarga] = useState('');
     const [carregando, setCarregando] = useState(false);
     const [erro, setErro] = useState('');
-    const [resultado, setResultado] = useState(null); // { tipo: 'viabilidade' | 'simples', dados }
+    const [veredito, setVeredito] = useState(null); // sempre que possível: bate/não bate por cidade/rota (dados reais)
+    const [viabilidade, setViabilidade] = useState(null); // opcional: alertas por cliente (memória + histórico)
     const [mostrarHabituais, setMostrarHabituais] = useState(false);
 
     const [rotasConhecidas, setRotasConhecidas] = useState([]);
@@ -64,26 +74,31 @@ export default function Planejamento() {
         api.listarRegioes().then(setRegioes);
     }, [configAberta, config]);
 
-    // Um botão só: tenta a viabilidade completa (clientes + memória); se o
-    // painel comercial estiver fora do ar ou não configurado, cai sozinho
-    // pro cálculo simples por cidade, sem assustar quem está usando.
+    // Um botão só, mas duas buscas: o VEREDITO (bate/não bate, cálculo real
+    // por cidade/rota/mínimo cadastrado -- a pergunta que mais importa) vem
+    // sempre que o WiBi responder. A VIABILIDADE (clientes novos, acima da
+    // média, memória do WhatsApp) é só um complemento de atenção por cima
+    // -- se o painel comercial estiver fora do ar, o veredito aparece do
+    // mesmo jeito, só sem essa camada extra.
     async function avaliar(e) {
         e.preventDefault();
         setErro('');
         setCarregando(true);
-        setResultado(null);
+        setVeredito(null);
+        setViabilidade(null);
         setMostrarHabituais(false);
         const caId = parseInt(numeroCarga, 10);
         try {
-            const viabilidade = await api.viabilidadeCarga(caId);
-            setResultado({ tipo: 'viabilidade', dados: viabilidade });
+            setVeredito(await api.avaliarCarga(caId));
+        } catch (err) {
+            setErro(err.message);
+            setCarregando(false);
+            return;
+        }
+        try {
+            setViabilidade(await api.viabilidadeCarga(caId));
         } catch {
-            try {
-                const simples = await api.avaliarCarga(caId);
-                setResultado({ tipo: 'simples', dados: simples });
-            } catch (err) {
-                setErro(err.message);
-            }
+            // sem viabilidade disponível -- o veredito já apareceu, segue sem essa camada
         } finally {
             setCarregando(false);
         }
@@ -177,17 +192,62 @@ export default function Planejamento() {
 
                     {erro && <p className="text-lassa-vermelho text-sm">{erro}</p>}
 
-                    {resultado?.tipo === 'viabilidade' && (() => {
-                        const v = resultado.dados;
+                    {veredito && (
+                        <div className="border-t pt-4 space-y-3">
+                            {veredito.roteiroNome && (
+                                <p className="text-xs text-gray-400">Roteiro no WiBi: <span className="text-gray-600 font-medium">{veredito.roteiroNome}</span></p>
+                            )}
+
+                            {veredito.cidades.map((c, idx) => (
+                                <div key={idx} className={`rounded-xl p-4 ${c.atingiuMinimo === true ? 'bg-green-50' : c.atingiuMinimo === false ? 'bg-lassa-vermelho/5' : 'bg-gray-50'}`}>
+                                    <div className="flex items-center justify-between gap-3 flex-wrap">
+                                        <div>
+                                            <p className="font-bold text-gray-800">
+                                                {c.cidadeNome}{c.uf ? `/${c.uf}` : ''}
+                                                <span className="ml-2 text-sm text-gray-400 font-normal">
+                                                    {c.totalClientes} cliente(s) · {formatarReais(c.valorTotal)}
+                                                    {c.minimo != null && ` de ${formatarReais(c.minimo)} mínimo`}
+                                                </span>
+                                            </p>
+                                            {c.localidadesIncluidas && (
+                                                <p className="text-xs text-gray-500">Agrupando: {c.localidadesIncluidas.join(', ')}</p>
+                                            )}
+                                        </div>
+                                        {c.atingiuMinimo != null && (
+                                            <span className={`text-base font-bold px-4 py-1.5 rounded-full whitespace-nowrap text-white ${
+                                                c.atingiuMinimo ? 'bg-green-600' : 'bg-lassa-vermelho'
+                                            }`}>
+                                                {c.atingiuMinimo ? `✓ Compensa (+${formatarReais(c.diferenca)})` : `✗ Não compensa (falta ${formatarReais(Math.abs(c.diferenca))})`}
+                                            </span>
+                                        )}
+                                        {c.atingiuMinimo == null && (
+                                            <span className="text-sm text-gray-500">sem mínimo pra comparar</span>
+                                        )}
+                                    </div>
+                                    {c.distritosExcluidosPorDesvio && (
+                                        <p className="text-sm text-yellow-800 mt-2">
+                                            ⚠ Mas NÃO leva: {c.distritosExcluidosPorDesvio.map((d) => d.cidadeNome).join(', ')} — não compensa o desvio até lá
+                                        </p>
+                                    )}
+                                    {c.semGps && <p className="text-xs text-yellow-700 mt-1">Sem mínimo cadastrado e sem GPS pra calcular por distância.</p>}
+                                </div>
+                            ))}
+                        </div>
+                    )}
+
+                    {viabilidade && (() => {
+                        const v = viabilidade;
                         const destaque = v.clientes.filter((c) => c.sinal !== 'habitual');
                         const habituais = v.clientes.filter((c) => c.sinal === 'habitual');
                         const fatos = agruparFatosMemoria(v.cidades);
+                        if (destaque.length === 0 && fatos.length === 0) return null;
                         return (
                             <div className="border-t pt-4 space-y-3">
-                                <p className="text-sm text-gray-600">
-                                    Carga #{v.carga.numero} — {v.carga.roteiro || 'sem roteiro'}
-                                    {' · '}{v.resumo.clientes} cliente(s) · <strong>{formatarReais(v.resumo.valor)}</strong>
-                                    {v.resumo.mediaValorParecidas != null && <> (média de sempre: {formatarReais(v.resumo.mediaValorParecidas)})</>}
+                                <p className="text-sm font-semibold text-gray-700">
+                                    Atenção por cliente
+                                    {v.resumo.mediaValorParecidas != null && (
+                                        <span className="font-normal text-gray-400"> (comparado com a média de sempre: {formatarReais(v.resumo.mediaValorParecidas)})</span>
+                                    )}
                                 </p>
 
                                 {destaque.length > 0 && (
@@ -205,9 +265,12 @@ export default function Planejamento() {
                                                     {c.sinal === 'atencao' && (
                                                         <p className="text-xs text-lassa-vermelho">{c.alertas.find((a) => a.includes('voltou'))}</p>
                                                     )}
+                                                    {(c.sinal === 'novo' || c.sinal === 'novo_na_rota') && (
+                                                        <p className="text-xs text-gray-500">{c.alertas[0]}</p>
+                                                    )}
                                                 </div>
                                                 <span className={`text-xs px-2 py-1 rounded-full whitespace-nowrap ${COR_SINAL[c.sinal]}`}>
-                                                    {c.sinal}
+                                                    {LABEL_SINAL[c.sinal] || c.sinal}
                                                 </span>
                                             </div>
                                         ))}
@@ -247,37 +310,6 @@ export default function Planejamento() {
                             </div>
                         );
                     })()}
-
-                    {resultado?.tipo === 'simples' && (
-                        <div className="border-t pt-4 divide-y">
-                            <p className="text-xs text-gray-400 pb-2">
-                                (sem conexão com a memória agora — mostrando só o cálculo por cidade)
-                            </p>
-                            {resultado.dados.cidades.map((c, idx) => (
-                                <div key={idx} className="py-3 flex items-center justify-between gap-3 flex-wrap">
-                                    <div>
-                                        <p className="font-semibold text-gray-800">
-                                            {c.cidadeNome}{c.uf ? `/${c.uf}` : ''}
-                                            <span className="ml-2 text-sm text-gray-400 font-normal">
-                                                {c.totalClientes} cliente(s) · {c.totalNotas} nota(s)
-                                            </span>
-                                        </p>
-                                        <p className="text-sm text-gray-600">
-                                            {formatarReais(c.valorTotal)}
-                                            {c.minimo != null && ` · mínimo ${formatarReais(c.minimo)}`}
-                                        </p>
-                                    </div>
-                                    {c.atingiuMinimo != null && (
-                                        <span className={`text-sm font-semibold px-3 py-1 rounded-full whitespace-nowrap ${
-                                            c.atingiuMinimo ? 'bg-green-100 text-green-800' : 'bg-lassa-vermelho/10 text-lassa-vermelho'
-                                        }`}>
-                                            {c.atingiuMinimo ? 'Bate' : 'Não bate'}
-                                        </span>
-                                    )}
-                                </div>
-                            ))}
-                        </div>
-                    )}
                 </section>
 
                 <section className="bg-white rounded-xl shadow-sm p-5 space-y-4">
