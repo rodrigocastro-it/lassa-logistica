@@ -341,3 +341,57 @@ exatamente o formato/valores da planilha real da Nina (ex: Santana R$152
 associada no WiBi que bata com a localidade (ex: pedido duplicado que não
 é bem uma "devolução de produto"), ela cai em "Sem cidade identificada"
 -- não tentei adivinhar categoria nenhuma pra esses casos.
+
+## Comparação com histórico (pedido do Rodrigo em 2026-11-27)
+
+A diretoria/comercial sempre pedem em cima da hora "veja a viabilidade da
+rota X" ou "monta o itinerário da rota Y", e isso exigia olhar o WiBi
+cidade por cidade na mão. O Rodrigo sugeriu o próprio atalho: como uma
+carga quase nunca é a primeira vez (os mesmos clientes se repetem),
+comparar com cargas parecidas já carregadas no sistema ajuda a decidir
+mais rápido.
+
+Implementado: `GET /planejamento/comparar-historico/:caId` (serviço
+`historicoRotaService.compararComHistorico`) — pega a carga atual, acha
+a(s) rota(s) das cidades dela (reaproveitando `identificarRotaPorNome`),
+busca até 8 cargas anteriores **já carregadas no nosso sistema** que
+compartilhem alguma rota, e mostra: valor atual x média histórica
+(diferença em %), clientes novos nessa rota (nunca vistos antes) e
+clientes recorrentes (apareceram em 60%+ das cargas comparadas) que não
+pediram dessa vez -- sinal de algo que vale perguntar antes de decidir.
+Botão "Comparar com histórico" ao lado de "Avaliar", no Planejamento de
+Carga.
+
+Testado com dados sintéticos (stub do WiBi) contra Postgres local: cliente
+recorrente ausente e cliente novo identificados corretamente, média e
+diferença percentual calculadas certas.
+
+**Limitação importante, avisada ao Rodrigo:** só compara com cargas que
+já passaram pelo NOSSO sistema (tabela `cargas` local) -- quanto mais a
+empresa usar o app no dia a dia, melhor fica a comparação. Cargas antigas
+de antes do sistema existir não entram.
+
+**Esclarecido ao Rodrigo:** não existe uma "IA do Google Maps" integrável
+por API -- o que ele viu é um recurso de consumidor, não um produto. As
+perguntas que ele queria fazer pra ela (km total da rota, distância entre
+dois pontos, tamanho do desvio) já são exatamente o que
+`custoLogisticoService` calcula (`calcularMinimo`, `calcularCustoDesvio`,
+`distanciaHaversineKm`), expostos em `/planejamento/calcular-minimo` e
+`/calcular-desvio` -- não precisa de API paga nenhuma pra isso.
+
+**Pendências levantadas, não resolvidas ainda:**
+1. O projeto "lassa-painel-comercial-bd" (repo separado) tem um agente de
+   memória que monitora os grupos de WhatsApp da logística/comercial e já
+   extrai fatos como `pedido_minimo` por cidade, `rota` (dia da semana),
+   `problema_recorrente` etc. (ver `MEMORIA.md` desse repo). Isso poderia
+   servir de segunda fonte pra confirmar/atualizar os mínimos cadastrados
+   aqui em `rotas_paradas_minimas` -- mas integrar os dois sistemas exige
+   acesso de rede ao servidor de produção do painel comercial (URL +
+   `MEMORIA_API_TOKEN`), que não está disponível no ambiente onde essas
+   mudanças foram desenvolvidas. Fica pra uma próxima rodada, com o
+   Rodrigo fornecendo o acesso.
+2. Montar o itinerário 100% sozinho (sem o Rodrigo digitar o número da
+   carga) ainda depende da mesma pendência mais antiga: confirmar o
+   critério de "venda lançada mas ainda sem carga nenhuma" no WiBi
+   (`vd_status` ou equivalente) -- sem isso não dá pra saber quais vendas
+   pendentes existem pra montar a carga do zero.

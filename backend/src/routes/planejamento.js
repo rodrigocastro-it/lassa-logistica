@@ -12,6 +12,7 @@ const {
 const { distanciaHaversineKm } = require('../services/routeOptimizer');
 const { getCargaParaAvaliacao } = require('../services/wibiCargaService');
 const { listarRotas } = require('../services/rotasConhecidasService');
+const { compararComHistorico } = require('../services/historicoRotaService');
 
 const router = express.Router();
 
@@ -83,6 +84,29 @@ router.get('/avaliar-carga/:caId', asyncHandler(async (req, res) => {
         res.json({ caId: carga.caId, status: carga.status, dataEntrega: carga.dataEntrega, cidades });
     } catch (err) {
         console.error('Erro ao avaliar carga:', err);
+        res.status(502).json({ erro: 'Falha ao consultar o WiBi.' });
+    }
+}));
+
+// Pedido do Rodrigo em 2026-11-27: comparar a carga atual com cargas
+// anteriores parecidas (mesma rota) já carregadas no sistema -- ajuda a
+// decidir rápido quando a diretoria pede "viabilidade" em cima da hora,
+// mostrando se o valor bateu perto da média de sempre, que cliente de
+// sempre não pediu dessa vez e que cliente é novo nessa rota.
+router.get('/comparar-historico/:caId', asyncHandler(async (req, res) => {
+    const caId = parseInt(req.params.caId, 10);
+    if (!Number.isInteger(caId)) {
+        return res.status(400).json({ erro: 'Número de carga inválido.' });
+    }
+
+    try {
+        const comparacao = await compararComHistorico(caId);
+        if (!comparacao) {
+            return res.status(404).json({ erro: `Carga ${caId} não encontrada no WiBi.` });
+        }
+        res.json(comparacao);
+    } catch (err) {
+        console.error('Erro ao comparar carga com histórico:', err);
         res.status(502).json({ erro: 'Falha ao consultar o WiBi.' });
     }
 }));

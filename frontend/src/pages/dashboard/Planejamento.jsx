@@ -22,6 +22,10 @@ export default function Planejamento() {
     const [carregandoAvaliacao, setCarregandoAvaliacao] = useState(false);
     const [erroAvaliacao, setErroAvaliacao] = useState('');
 
+    const [historico, setHistorico] = useState(null);
+    const [carregandoHistorico, setCarregandoHistorico] = useState(false);
+    const [erroHistorico, setErroHistorico] = useState('');
+
     useEffect(() => {
         api.obterConfigCusto().then(setConfig);
         api.listarRegioes().then(setRegioes);
@@ -54,6 +58,20 @@ export default function Planejamento() {
             setErroAvaliacao(err.message);
         } finally {
             setCarregandoAvaliacao(false);
+        }
+    }
+
+    async function compararHistorico() {
+        setErroHistorico('');
+        setCarregandoHistorico(true);
+        setHistorico(null);
+        try {
+            const resultado = await api.compararHistorico(parseInt(numeroCarga, 10));
+            setHistorico(resultado);
+        } catch (err) {
+            setErroHistorico(err.message);
+        } finally {
+            setCarregandoHistorico(false);
         }
     }
 
@@ -120,9 +138,56 @@ export default function Planejamento() {
                         >
                             {carregandoAvaliacao ? 'Avaliando...' : 'Avaliar'}
                         </button>
+                        <button
+                            type="button"
+                            onClick={compararHistorico}
+                            disabled={!numeroCarga || carregandoHistorico}
+                            className="bg-white border border-lassa-azul text-lassa-azul hover:bg-lassa-leve/10 transition-colors rounded-lg px-4 py-2 disabled:opacity-50"
+                        >
+                            {carregandoHistorico ? 'Comparando...' : 'Comparar com histórico'}
+                        </button>
                     </form>
 
                     {erroAvaliacao && <p className="text-lassa-vermelho text-sm">{erroAvaliacao}</p>}
+                    {erroHistorico && <p className="text-lassa-vermelho text-sm">{erroHistorico}</p>}
+
+                    {historico && (
+                        <div className="border-t pt-4 space-y-3">
+                            <p className="text-sm font-semibold text-gray-700">
+                                Comparação com {historico.totalCargasComparadas} carga(s) anterior(es) da mesma rota
+                            </p>
+                            {historico.totalCargasComparadas === 0 ? (
+                                <p className="text-sm text-gray-400">Nenhuma carga anterior parecida encontrada no sistema ainda.</p>
+                            ) : (
+                                <>
+                                    <p className="text-sm text-gray-600">
+                                        Valor dessa carga: <strong>R$ {historico.valorAtual.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</strong>
+                                        {' · '}Média histórica: <strong>R$ {historico.valorMedioHistorico.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</strong>
+                                        {' · '}
+                                        <span className={historico.diferencaPercentual >= 0 ? 'text-green-700' : 'text-lassa-vermelho'}>
+                                            {historico.diferencaPercentual >= 0 ? '+' : ''}{historico.diferencaPercentual}%
+                                        </span>
+                                    </p>
+                                    {historico.clientesNovos.length > 0 && (
+                                        <div className="text-sm">
+                                            <p className="text-gray-500 font-medium">Clientes novos nessa rota:</p>
+                                            <p className="text-gray-700">
+                                                {historico.clientesNovos.map((c) => `${c.nome} (${c.cidadeNome})`).join(', ')}
+                                            </p>
+                                        </div>
+                                    )}
+                                    {historico.clientesRecorrentesAusentes.length > 0 && (
+                                        <div className="text-sm">
+                                            <p className="text-gray-500 font-medium">Clientes de sempre que não pediram dessa vez:</p>
+                                            <p className="text-lassa-vermelho">
+                                                {historico.clientesRecorrentesAusentes.map((c) => `${c.nome} (pediu em ${c.vezes}/${historico.totalCargasComparadas})`).join(', ')}
+                                            </p>
+                                        </div>
+                                    )}
+                                </>
+                            )}
+                        </div>
+                    )}
 
                     {avaliacao && (
                         <div className="divide-y border-t">
