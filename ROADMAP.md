@@ -498,3 +498,51 @@ proteção extra); recomendado preencher os dois com o mesmo valor.
 Testado: `memoriaClient` não quebra sem configuração nem com o serviço
 fora do ar (confirmado com fetch real e mockado); build do frontend
 limpo.
+
+## Nova rota cadastrada: Forquilha-Sertão (2026-11-27, caso real da Erileila)
+
+Pedido urgente da Erileila (via Rodrigo): avaliar uma rota saindo de
+FORQUILHA (não de Sobral) com Taperuaba, Aracatiaçu, Santa Quitéria,
+Catunda, Tamboril, Hidrolândia, Crateús e Novo Oriente -- depois ela
+tirou Santa Quitéria e Catunda por não terem venda nenhuma.
+
+Resolvido por fora primeiro (antes de qualquer cadastro): usando a
+fórmula de sempre, mas com a distância real saindo de Forquilha em vez
+de Sobral (pego com a IA do Google Maps, confirmado com os links do mapa
+de cada cidade) -- percurso otimizado ida e volta = 615,6 km, mínimo =
+615,6 x 5 x 10 = R$30.780. Valor da carga: R$17.052 (Aracatiaçu 2.280 +
+Taperuaba 1.245 + Tamboril 1.145 + Hidrolândia 1.393 + Crateús 6.308 +
+Novo Oriente 4.681). **Não compensa** -- falta R$13.728 até na rota mais
+curta.
+
+Cadastrado depois (migração `011_rota_forquilha_sertao.sql`): nova rota
+"Forquilha-Sertão: Aracatiaçu/Hidrolândia/Tamboril/Crateús/Novo Oriente",
+minimo_base R$30.780. **Importante: esse mínimo é CALCULADO por
+distância, não negociado com a diretoria ainda** -- diferente de toda
+outra rota cadastrada até aqui, que vem da folha de rotas já fechada.
+Avisar a Erileila/diretoria pra confirmar/ajustar esse valor se um dia
+quiserem fechar um número fixo oficial.
+
+**Decisão de design, documentada pra não confundir no futuro:** Taperuaba
+ficou DE FORA dessa nova rota de propósito. Ela já é parada cadastrada da
+rota "Forquilha" existente (mínimo R$4.000) -- como o sistema identifica
+a rota de cada cidade pelo nome isoladamente (`identificarRotaPorNome`),
+incluir "Taperuaba" nas duas rotas ao mesmo tempo criaria ambiguidade (de
+qual rota ela seria?). Testado e confirmado: as 5 cidades do sertão
+agrupam certinho sob a rota nova (R$30.780), e Taperuaba continua
+avaliada separado, pela rota Forquilha de sempre (R$4.000) -- sem
+quebrar nada que já funcionava. Se essa viagem ao sertão voltar a
+acontecer junto com Taperuaba, o Rodrigo soma os dois mínimos na mão por
+enquanto (R$30.780 + R$4.000 = R$34.780 pro total combinado) -- não dá
+pra automatizar isso sem repensar a modelagem de "uma cidade pertence a
+mais de uma rota conforme o contexto", mesma limitação já documentada
+antes pro caso Massapê/Camocim.
+
+**Limitação também documentada:** o mínimo calculado aqui usa a
+distância saindo de FORQUILHA, não de Sobral (origem padrão do sistema,
+`config/origem.js`) -- isso só funciona porque o valor foi cadastrado
+como mínimo FIXO (prioridade sobre o cálculo automático). Se um dia
+precisarmos calcular por distância pra uma rota que não sai de Sobral
+sem ter um mínimo fixo cadastrado, o sistema vai calcular errado (usando
+Sobral como origem sempre) -- ainda não existe suporte a "origem
+alternativa por rota".
