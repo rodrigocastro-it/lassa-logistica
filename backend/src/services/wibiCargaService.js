@@ -174,13 +174,33 @@ async function listarCargasEmEntrega(dataLimite) {
  *
  * Usada pra avaliar se o total de cada cidade dentro da carga compensa o
  * deslocamento (ver custoLogisticoService). Só leitura.
+ *
+ * Dois ajustes feitos em 2026-11-27, depois de ver como o projeto irmão
+ * (lassa-painel-comercial-bd, `lib/memoria/viabilidadeCarga.js`) já lida
+ * com o mesmo problema -- evita reinventar/adivinhar algo que já tinha
+ * confirmação real lá:
+ * 1. `vd_status = 12` é venda CANCELADA (confirmado nesse código irmão) --
+ *    excluída daqui, senão o valor total da carga ficava inflado com venda
+ *    que nem vai sair de verdade.
+ * 2. `t_carga.ro_id -> t_roteiro.ro_descricao` é o nome da rota que o
+ *    próprio WiBi já classifica pra essa carga -- mais confiável do que
+ *    tentar adivinhar a rota só pelo nome da cidade (ver
+ *    `rotasConhecidasService.identificarRotaPorNome`). Devolvido aqui como
+ *    `roteiroNome`; ainda não trocamos o identificarRotaPorNome por ele
+ *    (ele cobre caso a caso por cidade, útil pro corte "desvio" dentro da
+ *    mesma rota), mas dá pra cruzar os dois.
  */
 async function getCargaParaAvaliacao(caId) {
     const pool = await getWibiPool();
 
     const cargaResult = await pool.request()
         .input('caId', sql.Int, caId)
-        .query(`SELECT ca.ca_id, ca.ca_status, ca.ca_data_entrega FROM dbo.t_carga ca WHERE ca.ca_id = @caId`);
+        .query(`
+            SELECT ca.ca_id, ca.ca_status, ca.ca_data_entrega, ca.ro_id, r.ro_descricao
+            FROM dbo.t_carga ca
+            LEFT JOIN dbo.t_roteiro r ON r.ro_id = ca.ro_id
+            WHERE ca.ca_id = @caId
+        `);
 
     if (cargaResult.recordset.length === 0) {
         return null;
@@ -190,7 +210,7 @@ async function getCargaParaAvaliacao(caId) {
     const vendasResult = await pool.request()
         .input('caId', sql.Int, caId)
         .query(`
-            SELECT cv.vd_codigo, v.cl_codigo, v.vd_valortotal,
+            SELECT cv.vd_codigo, v.cl_codigo, v.vd_valortotal, v.vd_status,
                    cl.en_codigo, cl.cl_latitude, cl.cl_longitude,
                    en.en_nome_completo, en.en_nome_abreviado,
                    ed.ed_latitude, ed.ed_longitude, ed.ed_error,
@@ -202,7 +222,7 @@ async function getCargaParaAvaliacao(caId) {
             LEFT JOIN dbo.t_entidades en ON en.en_codigo = cl.en_codigo
             LEFT JOIN dbo.t_enderecos ed ON ed.en_codigo = cl.en_codigo
             LEFT JOIN dbo.t_cidades cid ON cid.cd_id = ed.cd_id
-            WHERE cv.ca_id = @caId
+            WHERE cv.ca_id = @caId AND v.vd_status <> 12
             ORDER BY cid.cd_descricao, cv.vd_codigo
         `);
 
@@ -224,8 +244,69 @@ async function getCargaParaAvaliacao(caId) {
         caId: carga.ca_id,
         status: carga.ca_status,
         dataEntrega: carga.ca_data_entrega,
+        roteiroId: carga.ro_id ?? null,
+        roteiroNome: (carga.ro_descricao || '').trim() || null,
         vendas
     };
 }
 
-module.exports = { getCargaByNumero, listarCargasAbertas, listarCargasEmEntrega, getCargaParaAvaliacao };
+/**
+ * Vendas já lançadas no WiBi que ainda não foram colocadas em NENHUMA
+ * carga (não existem em t_carga_vendas) -- a base pra montar um
+ * itinerário do zero sem precisar que alguém já tenha aberto uma carga
+ * com aquele número (pedido do Rodrigo em 2026-11-27: "faz aí o
+ * itinerário da rota X" sem ele precisar olhar o WiBi primeiro).
+ *
+ * `v.vd_status <> 12` exclui venda cancelada -- confirmado pelo mesmo
+ * código do projeto irmão citado acima. Não conhecemos o significado dos
+ * outros valores de vd_status ainda, então nenhum outro filtro de status
+ * é aplicado aqui; cada venda retornada traz o `vdStatus` bruto pra quem
+ * usar poder decidir/filtrar melhor depois, sem a gente adivinhar.
+ */
+async function listarVendasSemCarga({ dataInicio, dataFim }) {
+    const pool = await getWibiPool();
+
+    const result = await pool.request()
+        .input('dataInicio', sql.Date, dataInicio)
+        .input('dataFim', sql.Date, dataFim)
+        .query(`
+            SELECT v.vd_codigo, v.cl_codigo, v.vd_valortotal, v.vd_status, v.vd_data_entrega,
+                   cl.en_codigo, cl.cl_latitude, cl.cl_longitude,
+                   en.en_nome_completo, en.en_nome_abreviado,
+                   ed.ed_latitude, ed.ed_longitude, ed.ed_error,
+                   ed.ed_endereco_completo, ed.cd_id,
+                   cid.cd_descricao, cid.uf_id
+            FROM dbo.t_vendas v
+            LEFT JOIN dbo.t_clientes cl ON cl.cl_codigo = v.cl_codigo
+            LEFT JOIN dbo.t_entidades en ON en.en_codigo = cl.en_codigo
+            LEFT JOIN dbo.t_enderecos ed ON ed.en_codigo = cl.en_codigo
+            LEFT JOIN dbo.t_cidades cid ON cid.cd_id = ed.cd_id
+            WHERE v.vd_data_entrega BETWEEN @dataInicio AND @dataFim
+              AND v.vd_status <> 12
+              AND NOT EXISTS (SELECT 1 FROM dbo.t_carga_vendas cv WHERE cv.vd_codigo = v.vd_codigo)
+            ORDER BY cid.cd_descricao, v.vd_codigo
+        `);
+
+    return result.recordset.map((row) => ({
+        vdCodigo: row.vd_codigo,
+        vdStatus: row.vd_status,
+        clCodigo: row.cl_codigo,
+        valorTotal: Number(row.vd_valortotal) || 0,
+        clienteNome: row.en_nome_abreviado || row.en_nome_completo || null,
+        endereco: row.ed_endereco_completo || null,
+        cidadeId: row.cd_id ?? null,
+        cidadeNome: row.cd_descricao || 'Sem cidade cadastrada',
+        uf: row.uf_id || null,
+        latitude: parseFloat(row.ed_latitude ?? row.cl_latitude) || null,
+        longitude: parseFloat(row.ed_longitude ?? row.cl_longitude) || null,
+        gpsComErro: !!row.ed_error
+    }));
+}
+
+module.exports = {
+    getCargaByNumero,
+    listarCargasAbertas,
+    listarCargasEmEntrega,
+    getCargaParaAvaliacao,
+    listarVendasSemCarga
+};

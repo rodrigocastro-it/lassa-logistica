@@ -395,3 +395,66 @@ dois pontos, tamanho do desvio) já são exatamente o que
    critério de "venda lançada mas ainda sem carga nenhuma" no WiBi
    (`vd_status` ou equivalente) -- sem isso não dá pra saber quais vendas
    pendentes existem pra montar a carga do zero.
+
+## Itinerário/viabilidade automáticos sem número de carga (2026-11-27)
+
+Continuação do pedido anterior: "faz aí o itinerário da rota X" / "avalia
+se compensa a rota X" sem o Rodrigo precisar primeiro montar uma carga no
+WiBi e me dar o número.
+
+**Descoberta importante antes de implementar:** o projeto irmão
+(`lassa-painel-comercial-bd`) já tem uma funcionalidade de viabilidade de
+carga mais madura (`GET /api/memoria/cargas/viabilidade`,
+`lib/memoria/viabilidadeCarga.js`, criada em 26/11/2026) que:
+- usa `t_carga.ro_id -> t_roteiro.ro_descricao` (a rota que o próprio
+  WiBi já classifica) em vez de adivinhar pelo nome da cidade;
+- compara cargas "parecidas" por **clientes em comum**, não só por rota;
+- separa troca/bonificação do valor de venda e ignora venda cancelada;
+- já cruza com os fatos da memória do WhatsApp (mínimo, problema
+  recorrente) por cidade.
+
+Pra não reinventar isso dentro do lassa-logistica, aproveitei duas coisas
+de lá sem duplicar a lógica inteira:
+- **`vd_status = 12` = venda cancelada** (confirmado no código de lá) —
+  agora excluída de `getCargaParaAvaliacao`, que antes contava o valor de
+  vendas canceladas também (inflava o total indevidamente). Corrigido.
+- **`t_carga.ro_id`/`t_roteiro.ro_descricao`** agora também é lido e
+  devolvido como `roteiroNome` em `getCargaParaAvaliacao` (mostrado na
+  tela de avaliar carga) -- não substituiu o `identificarRotaPorNome`
+  (que resolve o corte fino por distrito/desvio dentro da mesma rota),
+  mas dá mais um sinal confiável de conferência.
+
+Implementado (sem duplicar o `/cargas/viabilidade` do outro projeto,
+focado no que falta especificamente aqui -- montar itinerário a partir de
+vendas pendentes, que o outro projeto não faz):
+- `wibiCargaService.listarVendasSemCarga({dataInicio, dataFim})`: vendas
+  já lançadas e que não existem em nenhuma linha de `t_carga_vendas`
+  ainda (não precisa adivinhar `vd_status` pra isso -- é literalmente "não
+  tem carga", só exclui cancelada).
+- `GET /planejamento/avaliar-rota/:rotaId` (`?dataInicio=&dataFim=`,
+  padrão: 30 dias atrás até 14 dias à frente): pega as vendas pendentes,
+  filtra pelas que pertencem à rota pedida (`identificarRotaPorNome`),
+  roda a mesma avaliação de sempre (`avaliarPorCidade` -- mesmo corte de
+  desvio por distrito) e sugere um itinerário (`otimizarSequencia`, mesmo
+  otimizador usado quando o motorista carrega uma rota de verdade). Não
+  cria carga nenhuma, no WiBi ou aqui -- é só uma prévia pra decidir.
+- Seção nova "Avaliar rota automaticamente" no Planejamento de Carga:
+  escolhe a rota num dropdown e já mostra se compensa + itinerário
+  sugerido, sem digitar número de carga nenhum.
+
+Testado de ponta a ponta (dados sintéticos stubando o WiBi) contra
+Postgres local: filtrou certo só as vendas da rota escolhida (Camocim),
+avaliou certo (Barroquinha+Chaval bate, Maceió sozinho não compensa o
+desvio) e devolveu itinerário com sequência e distância.
+
+**Ainda pendente, precisa de decisão/acesso do Rodrigo:**
+1. Integrar de verdade com `/api/memoria/fatos` (cruzar mínimo cadastrado
+   aqui com o que a memória do WhatsApp já capta) exige acesso de rede ao
+   servidor de produção do painel comercial (URL + `MEMORIA_API_TOKEN`) --
+   esse ambiente de desenvolvimento não alcança esse servidor.
+2. Vale considerar se `/planejamento/avaliar-rota` deveria, no futuro,
+   chamar `/api/memoria/cargas/viabilidade` do outro projeto em vez de (ou
+   além de) `avaliarPorCidade` local -- unificaria a lógica de "cliente
+   novo"/"cliente recorrente que sumiu" num lugar só, já que o outro
+   projeto faz isso de forma mais completa (por cliente, não só por
+   cidade). Decisão de arquitetura que o Rodrigo precisa validar antes.

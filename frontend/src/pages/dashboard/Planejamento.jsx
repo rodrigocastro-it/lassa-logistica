@@ -26,10 +26,33 @@ export default function Planejamento() {
     const [carregandoHistorico, setCarregandoHistorico] = useState(false);
     const [erroHistorico, setErroHistorico] = useState('');
 
+    const [rotasConhecidas, setRotasConhecidas] = useState([]);
+    const [rotaEscolhidaId, setRotaEscolhidaId] = useState('');
+    const [resultadoRota, setResultadoRota] = useState(null);
+    const [carregandoRota, setCarregandoRota] = useState(false);
+    const [erroRota, setErroRota] = useState('');
+
     useEffect(() => {
         api.obterConfigCusto().then(setConfig);
         api.listarRegioes().then(setRegioes);
+        api.listarRotasConhecidas().then(setRotasConhecidas).catch(() => {});
     }, []);
+
+    async function avaliarRotaAutomatico(e) {
+        e.preventDefault();
+        if (!rotaEscolhidaId) return;
+        setErroRota('');
+        setCarregandoRota(true);
+        setResultadoRota(null);
+        try {
+            const resultado = await api.avaliarRotaAutomatico(rotaEscolhidaId);
+            setResultadoRota(resultado);
+        } catch (err) {
+            setErroRota(err.message);
+        } finally {
+            setCarregandoRota(false);
+        }
+    }
 
     async function salvarConfig(e) {
         e.preventDefault();
@@ -191,6 +214,11 @@ export default function Planejamento() {
 
                     {avaliacao && (
                         <div className="divide-y border-t">
+                            {avaliacao.roteiroNome && (
+                                <p className="py-2 text-xs text-gray-400">
+                                    Roteiro cadastrado no WiBi: <span className="text-gray-600 font-medium">{avaliacao.roteiroNome}</span>
+                                </p>
+                            )}
                             {avaliacao.cidades.map((c, idx) => (
                                 <div key={idx} className="py-3 flex items-center justify-between gap-3 flex-wrap">
                                     <div>
@@ -246,6 +274,84 @@ export default function Planejamento() {
                                     )}
                                 </div>
                             ))}
+                        </div>
+                    )}
+                </section>
+
+                <section className="bg-white rounded-xl shadow-sm p-5 space-y-4 border-2 border-lassa-leve/30">
+                    <div>
+                        <p className="font-semibold text-gray-700">Avaliar rota automaticamente (sem número de carga)</p>
+                        <p className="text-sm text-gray-400">
+                            Pra quando pedem "veja a viabilidade da rota X" ou "monta o itinerário" em cima da hora:
+                            busca sozinho as vendas já lançadas e ainda sem carga nenhuma, avalia se compensa e sugere
+                            a ordem de visita. Não cria carga nenhuma — é só uma prévia.
+                        </p>
+                    </div>
+                    <form onSubmit={avaliarRotaAutomatico} className="flex flex-wrap items-end gap-3">
+                        <div>
+                            <label className="block text-sm text-gray-600 mb-1">Rota</label>
+                            <select
+                                className="border border-gray-200 rounded-lg px-3 py-2 w-64 focus:outline-none focus:ring-2 focus:ring-lassa-leve"
+                                value={rotaEscolhidaId}
+                                onChange={(e) => setRotaEscolhidaId(e.target.value)}
+                            >
+                                <option value="">— escolha —</option>
+                                {rotasConhecidas.map((r) => (
+                                    <option key={r.id} value={r.id}>{r.nome}</option>
+                                ))}
+                            </select>
+                        </div>
+                        <button
+                            type="submit"
+                            disabled={!rotaEscolhidaId || carregandoRota}
+                            className="bg-lassa-azul hover:bg-lassa-profundo transition-colors text-white rounded-lg px-4 py-2 disabled:opacity-50"
+                        >
+                            {carregandoRota ? 'Avaliando...' : 'Avaliar rota'}
+                        </button>
+                    </form>
+
+                    {erroRota && <p className="text-lassa-vermelho text-sm">{erroRota}</p>}
+
+                    {resultadoRota && (
+                        <div className="space-y-3 border-t pt-3">
+                            <p className="text-sm text-gray-500">
+                                Período considerado: {resultadoRota.periodo.dataInicio} a {resultadoRota.periodo.dataFim}
+                                {' · '}{resultadoRota.totalVendasPendentes} venda(s) pendente(s) encontrada(s)
+                            </p>
+                            {resultadoRota.aviso && <p className="text-sm text-gray-400">{resultadoRota.aviso}</p>}
+
+                            {resultadoRota.avaliacao.map((c, idx) => (
+                                <div key={idx} className="py-2 flex items-center justify-between gap-3 flex-wrap border-t first:border-t-0">
+                                    <div>
+                                        <p className="font-semibold text-gray-800">{c.cidadeNome}{c.uf ? `/${c.uf}` : ''}</p>
+                                        <p className="text-sm text-gray-600">
+                                            Valor total: R$ {c.valorTotal.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                                            {c.minimo != null && ` · mínimo R$ ${c.minimo.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`}
+                                        </p>
+                                    </div>
+                                    {c.atingiuMinimo != null && (
+                                        <span className={`text-sm font-semibold px-3 py-1 rounded-full whitespace-nowrap ${
+                                            c.atingiuMinimo ? 'bg-green-100 text-green-800' : 'bg-lassa-vermelho/10 text-lassa-vermelho'
+                                        }`}>
+                                            {c.atingiuMinimo ? 'Bate' : 'Não bate'}
+                                        </span>
+                                    )}
+                                </div>
+                            ))}
+
+                            {resultadoRota.itinerario.length > 0 && (
+                                <div className="pt-2">
+                                    <p className="text-sm font-semibold text-gray-700 mb-1">Itinerário sugerido:</p>
+                                    <ol className="text-sm text-gray-600 space-y-1 list-decimal list-inside">
+                                        {resultadoRota.itinerario.map((p, idx) => (
+                                            <li key={idx}>
+                                                {p.clienteNome || `Venda ${p.wibiVdCodigo}`} — {p.cidadeNome}
+                                                {p.distanciaKm != null && ` (${p.distanciaKm.toFixed(1)} km da parada anterior)`}
+                                            </li>
+                                        ))}
+                                    </ol>
+                                </div>
+                            )}
                         </div>
                     )}
                 </section>

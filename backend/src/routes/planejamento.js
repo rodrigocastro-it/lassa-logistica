@@ -10,9 +10,10 @@ const {
     avaliarPorCidade
 } = require('../services/custoLogisticoService');
 const { distanciaHaversineKm } = require('../services/routeOptimizer');
-const { getCargaParaAvaliacao } = require('../services/wibiCargaService');
-const { listarRotas } = require('../services/rotasConhecidasService');
+const { getCargaParaAvaliacao, listarVendasSemCarga } = require('../services/wibiCargaService');
+const { listarRotas, identificarRotaPorNome } = require('../services/rotasConhecidasService');
 const { compararComHistorico } = require('../services/historicoRotaService');
+const { otimizarSequencia } = require('../services/routeOptimizer');
 
 const router = express.Router();
 
@@ -81,7 +82,13 @@ router.get('/avaliar-carga/:caId', asyncHandler(async (req, res) => {
         }
         const config = await obterConfigCusto();
         const cidades = await avaliarPorCidade(carga.vendas, config, origem);
-        res.json({ caId: carga.caId, status: carga.status, dataEntrega: carga.dataEntrega, cidades });
+        res.json({
+            caId: carga.caId,
+            status: carga.status,
+            dataEntrega: carga.dataEntrega,
+            roteiroNome: carga.roteiroNome,
+            cidades
+        });
     } catch (err) {
         console.error('Erro ao avaliar carga:', err);
         res.status(502).json({ erro: 'Falha ao consultar o WiBi.' });
@@ -107,6 +114,76 @@ router.get('/comparar-historico/:caId', asyncHandler(async (req, res) => {
         res.json(comparacao);
     } catch (err) {
         console.error('Erro ao comparar carga com histórico:', err);
+        res.status(502).json({ erro: 'Falha ao consultar o WiBi.' });
+    }
+}));
+
+// O OUTRO pedido do Rodrigo em 2026-11-27: "faz aí o itinerário da rota X"
+// sem precisar primeiro montar uma carga com número no WiBi. Usa as
+// vendas já lançadas e ainda sem carga nenhuma (ver
+// wibiCargaService.listarVendasSemCarga), filtra pelas que pertencem à
+// rota pedida e já devolve: se compensa mandar (mesma lógica de sempre,
+// avaliarPorCidade) + uma sugestão de itinerário (sequência otimizada,
+// mesmo otimizador usado quando o motorista carrega uma carga de verdade).
+//
+// Isso NÃO cria carga nenhuma no WiBi nem aqui -- é só uma prévia pra
+// decidir rápido. Quem decidir mandar monta a carga de verdade no WiBi
+// depois, do jeito de sempre.
+router.get('/avaliar-rota/:rotaId', asyncHandler(async (req, res) => {
+    const rotaId = parseInt(req.params.rotaId, 10);
+    if (!Number.isInteger(rotaId)) {
+        return res.status(400).json({ erro: 'Id de rota inválido.' });
+    }
+
+    const hoje = new Date();
+    const dataInicioPadrao = new Date(hoje.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const dataFimPadrao = new Date(hoje.getTime() + 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const dataInicio = req.query.dataInicio || dataInicioPadrao;
+    const dataFim = req.query.dataFim || dataFimPadrao;
+
+    try {
+        const todasVendasSemCarga = await listarVendasSemCarga({ dataInicio, dataFim });
+
+        const vendasDaRota = [];
+        for (const venda of todasVendasSemCarga) {
+            const rotaIdDaVenda = await identificarRotaPorNome(venda.cidadeNome);
+            if (rotaIdDaVenda === rotaId) vendasDaRota.push(venda);
+        }
+
+        if (vendasDaRota.length === 0) {
+            return res.json({
+                rotaId,
+                periodo: { dataInicio, dataFim },
+                totalVendasPendentes: 0,
+                avaliacao: [],
+                itinerario: [],
+                aviso: 'Nenhuma venda pendente (ainda sem carga) encontrada pra essa rota nesse período.'
+            });
+        }
+
+        const config = await obterConfigCusto();
+        const avaliacao = await avaliarPorCidade(vendasDaRota, config, origem);
+
+        const paradasParaOtimizar = vendasDaRota.map((v) => ({
+            wibiVdCodigo: v.vdCodigo,
+            clienteNome: v.clienteNome,
+            cidadeNome: v.cidadeNome,
+            latitude: v.latitude,
+            longitude: v.longitude
+        }));
+        const itinerario = origem.lat != null && origem.lng != null
+            ? otimizarSequencia(origem, paradasParaOtimizar)
+            : paradasParaOtimizar.map((p, idx) => ({ ...p, sequencia: idx + 1, distanciaKm: null }));
+
+        res.json({
+            rotaId,
+            periodo: { dataInicio, dataFim },
+            totalVendasPendentes: vendasDaRota.length,
+            avaliacao,
+            itinerario
+        });
+    } catch (err) {
+        console.error('Erro ao avaliar rota por vendas pendentes:', err);
         res.status(502).json({ erro: 'Falha ao consultar o WiBi.' });
     }
 }));
