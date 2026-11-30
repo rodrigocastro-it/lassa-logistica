@@ -11,7 +11,7 @@ const {
 } = require('../services/custoLogisticoService');
 const { distanciaHaversineKm } = require('../services/routeOptimizer');
 const { getCargaParaAvaliacao, listarVendasSemCarga } = require('../services/wibiCargaService');
-const { listarRotas, identificarRotaPorNome } = require('../services/rotasConhecidasService');
+const { listarRotas, identificarRotaPorNome, parseLocalidade } = require('../services/rotasConhecidasService');
 const { compararComHistorico } = require('../services/historicoRotaService');
 const { buscarViabilidadeCarga } = require('../services/memoriaClient');
 const { otimizarSequencia } = require('../services/routeOptimizer');
@@ -240,10 +240,13 @@ router.get('/carga-por-cidade/:caId', asyncHandler(async (req, res) => {
         return res.status(400).json({ erro: 'Número de carga inválido.' });
     }
 
-    const cidadesFiltro = (req.query.cidades || '')
-        .split(',')
-        .map((c) => normalizarTexto(c))
-        .filter(Boolean);
+    const cidadesFiltroMap = new Map(
+        (req.query.cidades || '')
+            .split(',')
+            .map((c) => c.trim())
+            .filter(Boolean)
+            .map((c) => [normalizarTexto(c), c])
+    );
     const excluirClienteFiltro = (req.query.excluirCliente || 'MAE RAINHA')
         .split(',')
         .map((c) => normalizarTexto(c))
@@ -260,7 +263,6 @@ router.get('/carga-por-cidade/:caId', asyncHandler(async (req, res) => {
         const excluidosPorCidade = [];
 
         for (const venda of carga.vendas) {
-            const cidadeNorm = normalizarTexto(venda.cidadeNome);
             const clienteNorm = normalizarTexto(venda.clienteNome);
 
             const bateExclusaoCliente = excluirClienteFiltro.some((termo) => clienteNorm.includes(termo));
@@ -269,20 +271,34 @@ router.get('/carga-por-cidade/:caId', asyncHandler(async (req, res) => {
                 continue;
             }
 
-            if (cidadesFiltro.length > 0 && !cidadesFiltro.includes(cidadeNorm)) {
-                excluidosPorCidade.push(venda);
-                continue;
+            // O WiBi guarda muitos clientes num distrito no formato
+            // "Distrito (Cidade)" ou "Distrito(Cidade)" -- pra não sub-contar
+            // cliente de cidade confirmada só porque o nome bruto não bate
+            // igualzinho, usa a mesma lógica de parsing do
+            // rotasConhecidasService (município/cidade-mãe tem prioridade).
+            const { core, parent } = parseLocalidade(venda.cidadeNome);
+            const cidadeChave = parent || core;
+            const cidadeChaveNorm = normalizarTexto(cidadeChave);
+
+            let cidadeLabel = cidadeChave;
+            if (cidadesFiltroMap.size > 0) {
+                if (!cidadesFiltroMap.has(cidadeChaveNorm)) {
+                    excluidosPorCidade.push(venda);
+                    continue;
+                }
+                cidadeLabel = cidadesFiltroMap.get(cidadeChaveNorm);
             }
 
-            if (!porCidade.has(venda.cidadeNome)) {
-                porCidade.set(venda.cidadeNome, { cidadeNome: venda.cidadeNome, totalClientes: 0, totalValor: 0, clientes: [] });
+            if (!porCidade.has(cidadeLabel)) {
+                porCidade.set(cidadeLabel, { cidadeNome: cidadeLabel, totalClientes: 0, totalValor: 0, clientes: [] });
             }
-            const grupo = porCidade.get(venda.cidadeNome);
+            const grupo = porCidade.get(cidadeLabel);
             grupo.totalClientes += 1;
             grupo.totalValor += venda.valorTotal;
             grupo.clientes.push({
                 vdCodigo: venda.vdCodigo,
                 clienteNome: venda.clienteNome,
+                distrito: parent ? core : null,
                 valorTotal: venda.valorTotal,
                 endereco: venda.endereco
             });
