@@ -215,6 +215,98 @@ router.get('/viabilidade/:caId', asyncHandler(async (req, res) => {
     res.json(resultado);
 }));
 
+// Pedido do Rodrigo em 2026-11-30 (rota do litoral/leste, carga 28339):
+// depois de combinar com a Roberta (comercial) quais cidades ficam e quais
+// saem da rota por WhatsApp, ele precisa ver quantos clientes/pedidos
+// sobraram em CADA cidade confirmada, pra dividir isso nos dias da viagem
+// (sai terça, volta quinta) -- e sem contar cliente "SUPERMERCADO MÃE
+// RAINHA" (ela pediu pra tirar esse cliente à parte, além das cidades que
+// já saíram da rota).
+//
+// Não inventa nenhuma cidade/cliente: usa a MESMA consulta de sempre
+// (getCargaParaAvaliacao, que já exclui venda cancelada) e só filtra/agrupa
+// em cima do que o WiBi devolver de verdade pra essa carga.
+function normalizarTexto(txt) {
+    return (txt || '')
+        .normalize('NFD')
+        .replace(/[̀-ͯ]/g, '')
+        .toUpperCase()
+        .trim();
+}
+
+router.get('/carga-por-cidade/:caId', asyncHandler(async (req, res) => {
+    const caId = parseInt(req.params.caId, 10);
+    if (!Number.isInteger(caId)) {
+        return res.status(400).json({ erro: 'Número de carga inválido.' });
+    }
+
+    const cidadesFiltro = (req.query.cidades || '')
+        .split(',')
+        .map((c) => normalizarTexto(c))
+        .filter(Boolean);
+    const excluirClienteFiltro = (req.query.excluirCliente || 'MAE RAINHA')
+        .split(',')
+        .map((c) => normalizarTexto(c))
+        .filter(Boolean);
+
+    try {
+        const carga = await getCargaParaAvaliacao(caId);
+        if (!carga) {
+            return res.status(404).json({ erro: `Carga ${caId} não encontrada no WiBi.` });
+        }
+
+        const porCidade = new Map();
+        const excluidosPorCliente = [];
+        const excluidosPorCidade = [];
+
+        for (const venda of carga.vendas) {
+            const cidadeNorm = normalizarTexto(venda.cidadeNome);
+            const clienteNorm = normalizarTexto(venda.clienteNome);
+
+            const bateExclusaoCliente = excluirClienteFiltro.some((termo) => clienteNorm.includes(termo));
+            if (bateExclusaoCliente) {
+                excluidosPorCliente.push(venda);
+                continue;
+            }
+
+            if (cidadesFiltro.length > 0 && !cidadesFiltro.includes(cidadeNorm)) {
+                excluidosPorCidade.push(venda);
+                continue;
+            }
+
+            if (!porCidade.has(venda.cidadeNome)) {
+                porCidade.set(venda.cidadeNome, { cidadeNome: venda.cidadeNome, totalClientes: 0, totalValor: 0, clientes: [] });
+            }
+            const grupo = porCidade.get(venda.cidadeNome);
+            grupo.totalClientes += 1;
+            grupo.totalValor += venda.valorTotal;
+            grupo.clientes.push({
+                vdCodigo: venda.vdCodigo,
+                clienteNome: venda.clienteNome,
+                valorTotal: venda.valorTotal,
+                endereco: venda.endereco
+            });
+        }
+
+        const cidades = Array.from(porCidade.values()).sort((a, b) => b.totalClientes - a.totalClientes);
+
+        res.json({
+            caId: carga.caId,
+            status: carga.status,
+            dataEntrega: carga.dataEntrega,
+            roteiroNome: carga.roteiroNome,
+            totalClientesConsiderados: cidades.reduce((s, c) => s + c.totalClientes, 0),
+            totalValorConsiderado: Number(cidades.reduce((s, c) => s + c.totalValor, 0).toFixed(2)),
+            cidades,
+            excluidosPorCliente: excluidosPorCliente.map((v) => ({ clienteNome: v.clienteNome, cidadeNome: v.cidadeNome, valorTotal: v.valorTotal })),
+            excluidosPorCidade: excluidosPorCidade.map((v) => ({ clienteNome: v.clienteNome, cidadeNome: v.cidadeNome, valorTotal: v.valorTotal }))
+        });
+    } catch (err) {
+        console.error('Erro ao agrupar carga por cidade:', err);
+        res.status(502).json({ erro: 'Falha ao consultar o WiBi.' });
+    }
+}));
+
 router.get('/rotas-conhecidas', asyncHandler(async (req, res) => {
     res.json(await listarRotas());
 }));
