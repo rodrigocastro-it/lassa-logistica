@@ -247,7 +247,7 @@ router.get('/carga-por-cidade/:caId', asyncHandler(async (req, res) => {
             .filter(Boolean)
             .map((c) => [normalizarTexto(c), c])
     );
-    const excluirClienteFiltro = (req.query.excluirCliente || 'MAE RAINHA')
+    const excluirClienteFiltro = (req.query.excluirCliente === undefined ? 'MAE RAINHA' : req.query.excluirCliente)
         .split(',')
         .map((c) => normalizarTexto(c))
         .filter(Boolean);
