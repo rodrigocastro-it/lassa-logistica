@@ -297,6 +297,7 @@ router.get('/carga-por-cidade/:caId', asyncHandler(async (req, res) => {
             grupo.totalValor += venda.valorTotal;
             grupo.clientes.push({
                 vdCodigo: venda.vdCodigo,
+                clCodigo: venda.clCodigo,
                 clienteNome: venda.clienteNome,
                 distrito: parent ? core : null,
                 valorTotal: venda.valorTotal,
