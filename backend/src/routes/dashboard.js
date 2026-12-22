@@ -4,6 +4,7 @@ const { obterPosicaoPorPlaca } = require('../services/pointTrackService');
 const { montarOuObterRota } = require('../services/montarRotaService');
 const { getCargaByNumero, listarCargasAbertas, listarCargasEmEntrega, getCargaParaAvaliacao } = require('../services/wibiCargaService');
 const { identificarRotaPorNome } = require('../services/rotasConhecidasService');
+const { progressoCarga } = require('../services/conferenciaEnderecoService');
 const { distanciaHaversineKm } = require('../services/routeOptimizer');
 const { asyncHandler } = require('../middleware/asyncHandler');
 
@@ -467,6 +468,19 @@ router.get('/rotas/:id/posicao', asyncHandler(async (req, res) => {
         console.error('Erro ao consultar Point Track:', err);
         res.status(502).json({ erro: 'Falha ao consultar a Point Track.' });
     }
+}));
+
+// Progresso da conferência de endereço dessa rota: quantos clientes já
+// tiveram o GPS da chegada comparado com o cadastro (conferido/divergente)
+// e quantos ainda estão pendentes. Pedido do Rodrigo em 2026-12-22, pra
+// acompanhar aos poucos, carga por carga, sem depender do WiBi pra isso.
+router.get('/rotas/:id/conferencia-enderecos', asyncHandler(async (req, res) => {
+    const id = parseInt(req.params.id, 10);
+    const progresso = await progressoCarga(id);
+    if (!progresso) {
+        return res.status(404).json({ erro: 'Rota não encontrada ou sem paradas.' });
+    }
+    res.json(progresso);
 }));
 
 // Exporta a rota otimizada em CSV (abre direto no Excel/Google Sheets).

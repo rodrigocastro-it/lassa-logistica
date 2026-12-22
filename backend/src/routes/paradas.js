@@ -2,6 +2,7 @@ const express = require('express');
 const { pool } = require('../db/pg');
 const { autenticar } = require('../middleware/auth');
 const { obterPosicaoPorPlaca } = require('../services/pointTrackService');
+const { registrarConferencia } = require('../services/conferenciaEnderecoService');
 const { asyncHandler } = require('../middleware/asyncHandler');
 
 const router = express.Router();
@@ -58,6 +59,29 @@ async function montarAtualizacaoStatus(status, problemaDescricao, naoEntregueMot
     return { sets, valores };
 }
 
+// Depois de marcar "chegada" com GPS capturado, alimenta o registro
+// independente de conferência de endereço (best-effort, não bloqueia a
+// resposta pro motorista se falhar).
+async function conferirEnderecosChegada(paradasAtualizadas) {
+    for (const p of paradasAtualizadas) {
+        if (p.status !== 'chegada' || p.chegada_lat == null || p.chegada_lng == null) continue;
+        try {
+            await registrarConferencia({
+                wibiClCodigo: p.wibi_cl_codigo,
+                clienteNome: p.cliente_nome,
+                enderecoCadastro: p.cliente_endereco,
+                latitudeCadastro: p.latitude,
+                longitudeCadastro: p.longitude,
+                latitudeConferida: p.chegada_lat,
+                longitudeConferida: p.chegada_lng,
+                cargaId: p.carga_id
+            });
+        } catch (err) {
+            console.error('Falha ao registrar conferência de endereço:', err);
+        }
+    }
+}
+
 function validarStatus(status, problemaDescricao, naoEntregueMotivo, res) {
     if (!STATUS_VALIDOS.includes(status)) {
         res.status(400).json({ erro: `Status inválido. Use um de: ${STATUS_VALIDOS.join(', ')}` });
@@ -110,6 +134,7 @@ router.patch('/grupo/status', asyncHandler(async (req, res) => {
         `UPDATE paradas SET ${sets.join(', ')} WHERE id = ANY($${valores.length}) RETURNING *`,
         valores
     );
+    await conferirEnderecosChegada(result.rows);
     res.json(result.rows);
 }));
 
@@ -138,6 +163,7 @@ router.patch('/:id/status', asyncHandler(async (req, res) => {
         `UPDATE paradas SET ${sets.join(', ')} WHERE id = $${valores.length} RETURNING *`,
         valores
     );
+    await conferirEnderecosChegada(result.rows);
     res.json(result.rows[0]);
 }));
 
