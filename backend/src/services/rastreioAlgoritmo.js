@@ -39,6 +39,15 @@ const PARAMETROS = {
     // Parada fora da base a partir dessas horas é pernoite: separa a viagem
     // em duas (caminhão que dorme fora não vira uma viagem de 3 dias).
     horasPernoite: num(process.env.RASTREIO_HORAS_PERNOITE, 6),
+    // Janela (dias) em que uma viagem pode atender a carga: até 1 dia antes
+    // e 3 depois da data de entrega do WiBi (carga que fica aberta e sai
+    // depois -- "carga aberta pode ficar de um dia anterior", Nina, 2026-10-09).
+    diasAntes: num(process.env.RASTREIO_DIAS_ANTES, 1),
+    diasDepois: num(process.env.RASTREIO_DIAS_DEPOIS, 3),
+    // Coordenada repetida em tantos clientes diferentes é genérica (centro
+    // da cidade, geocodificação falhou) e não serve pra dizer se o caminhão
+    // passou no cliente.
+    clientesCoordenadaGenerica: num(process.env.RASTREIO_CLIENTES_COORD_GENERICA, 3),
     // Viagem mais curta que isso (min) é manobra/saída rápida, ignorada.
     minutosMinViagem: num(process.env.RASTREIO_MINUTOS_MIN_VIAGEM, 15),
     // Salto entre duas posições acima dessa velocidade média (km/h) é erro
@@ -233,6 +242,7 @@ function clientesDaCarga(vendas) {
                 vdCodigos: [],
                 valorTotal: 0,
                 canceladas: 0,
+                coordenadaGenerica: false,
                 coordenadas: []
             });
         }
@@ -240,6 +250,7 @@ function clientesDaCarga(vendas) {
         c.vdCodigos.push(v.vdCodigo);
         c.valorTotal += Number(v.valorTotal) || 0;
         if (v.cancelada) c.canceladas += 1;
+        if (v.coordenadaGenerica) c.coordenadaGenerica = true;
         for (const coord of v.coordenadas || []) {
             if (Number.isFinite(coord?.lat) && Number.isFinite(coord?.lng)
                 && !c.coordenadas.some((x) => x.lat === coord.lat && x.lng === coord.lng)) {
@@ -271,43 +282,84 @@ const diaLocal = (data) => new Date(data.getTime() - 3 * 3600000).toISOString().
 const diasEntre = (a, b) => Math.round((new Date(`${a}T00:00:00Z`) - new Date(`${b}T00:00:00Z`)) / 86400000);
 
 /**
- * Atribui cada viagem do veículo às cargas (do mesmo veículo) cujos
- * clientes aparecem nas paradas dela. Só concorrem cargas com data de
- * entrega até 1 dia antes/depois do dia em que a viagem começou, e entre
- * as que casaram ficam só as de data mais próxima (cliente que recebe todo
- * dia não puxa a carga do dia seguinte pra viagem de hoje). Viagem sem
- * nenhum cliente casado fica sem carga (posto, oficina, deslocamento).
+ * Liga cargas e viagens do mesmo veículo. Cada carga fica com as viagens
+ * em que algum cliente dela foi visitado, dentro da janela de diasAntes /
+ * diasDepois da data de entrega -- e, dessas, só as de data mais próxima
+ * (no empate, a viagem depois da data ganha da de antes). Assim o cliente
+ * que recebe toda semana (Assaí) não puxa a viagem de outro dia, e a carga
+ * que ficou aberta e saiu dias depois ainda acha a viagem dela.
  *
  * Uma viagem pode atender várias cargas: visto nos dados reais em
  * 2026-12-23, os caminhões de atacarejo (Assaí, Mix Mateus, Frangolândia)
- * levam numa viagem só cargas separadas no WiBi. E uma carga pode ter mais
- * de uma viagem (voltou na base no meio do dia e saiu de novo).
- * `caId` é a carga principal (mais clientes casados), usada pra marcar as
- * paradas; `caIds` são todas as cargas da viagem.
+ * levam numa viagem só cargas separadas no WiBi, e carga que sobrou de um
+ * dia sai junto com a do dia seguinte. E uma carga pode ter mais de uma
+ * viagem (voltou na base no meio do dia e saiu de novo).
+ * `caId` é a carga principal da viagem (mais clientes visitados), usada
+ * pra marcar as paradas; `caIds` são todas.
  */
 function atribuirViagens(viagens, cargas, parametros = PARAMETROS) {
     const clientesPorCarga = new Map(cargas.map((c) => [c.caId, clientesDaCarga(c.vendas)]));
-    return viagens.map((v) => {
-        const diaViagem = diaLocal(v.inicio);
-        const candidatos = [];
-        for (const carga of cargas) {
-            const distanciaDias = Math.abs(diasEntre(carga.dataEntrega, diaViagem));
-            if (distanciaDias > 1) continue;
+    const diasViagem = viagens.map((v) => diaLocal(v.inicio));
+    const porViagem = viagens.map(() => []);
+
+    for (const carga of cargas) {
+        let melhores = [];
+        let melhorDistancia = Infinity;
+        viagens.forEach((v, i) => {
+            const diferenca = diasEntre(diasViagem[i], carga.dataEntrega);
+            if (diferenca < -parametros.diasAntes || diferenca > parametros.diasDepois) return;
             const casados = contarClientesNaViagem(v, clientesPorCarga.get(carga.caId), parametros);
-            if (casados > 0) candidatos.push({ caId: carga.caId, casados, distanciaDias });
-        }
-        if (candidatos.length === 0) return { ...v, caId: null, caIds: [], clientesCasados: 0 };
-        const menorDistancia = Math.min(...candidatos.map((c) => c.distanciaDias));
-        const ficam = candidatos
-            .filter((c) => c.distanciaDias === menorDistancia)
-            .sort((a, b) => b.casados - a.casados || a.caId - b.caId);
+            if (casados === 0) return;
+            const distancia = diferenca < 0 ? -diferenca + 0.5 : diferenca;
+            if (distancia < melhorDistancia) {
+                melhorDistancia = distancia;
+                melhores = [{ i, casados }];
+            } else if (distancia === melhorDistancia) {
+                melhores.push({ i, casados });
+            }
+        });
+        for (const m of melhores) porViagem[m.i].push({ caId: carga.caId, casados: m.casados });
+    }
+
+    return viagens.map((v, i) => {
+        const lista = porViagem[i].sort((a, b) => b.casados - a.casados || a.caId - b.caId);
         return {
             ...v,
-            caId: ficam[0].caId,
-            caIds: ficam.map((c) => c.caId),
-            clientesCasados: ficam.reduce((s, c) => s + c.casados, 0)
+            caId: lista.length ? lista[0].caId : null,
+            caIds: lista.map((x) => x.caId),
+            clientesCasados: lista.reduce((s, x) => s + x.casados, 0)
         };
     });
+}
+
+/**
+ * Tira de todas as vendas as coordenadas que se repetem em vários clientes
+ * diferentes (arredondadas a ~10 m): são o centro da cidade ou um chute de
+ * geocodificação. Visto nos dados reais em 2026-12-23 (Viçosa do Ceará:
+ * 7 clientes "visitados" pela mesma parada de 7 h). Cliente que fica sem
+ * coordenada vira sem_coordenada, com coordenadaGenerica = true.
+ */
+function descartarCoordenadasGenericas(cargas, parametros = PARAMETROS) {
+    const chave = (c) => `${c.lat.toFixed(4)},${c.lng.toFixed(4)}`;
+    const clientesPorChave = new Map();
+    for (const carga of cargas) {
+        for (const v of carga.vendas) {
+            for (const c of v.coordenadas || []) {
+                const k = chave(c);
+                if (!clientesPorChave.has(k)) clientesPorChave.set(k, new Set());
+                clientesPorChave.get(k).add(v.clCodigo);
+            }
+        }
+    }
+    const genericas = new Set([...clientesPorChave].filter(([, cl]) => cl.size >= parametros.clientesCoordenadaGenerica).map(([k]) => k));
+    for (const carga of cargas) {
+        for (const v of carga.vendas) {
+            const antes = (v.coordenadas || []).length;
+            v.coordenadas = (v.coordenadas || []).filter((c) => !genericas.has(chave(c)));
+            if (antes > 0 && v.coordenadas.length === 0) v.coordenadaGenerica = true;
+        }
+    }
+    return genericas.size;
 }
 
 /**
@@ -429,12 +481,22 @@ function processarVeiculo({ posicoesCruas, cargas, origem, parametros = PARAMETR
         }
     }
 
-    const resultados = cargas.map((carga) => resultadoDaCarga(
-        carga,
-        viagens.filter((v) => v.caIds.includes(carga.caId)),
-        parametros,
-        paradasEmCliente
-    ));
+    const resultados = cargas.map((carga) => {
+        const r = resultadoDaCarga(carga, viagens.filter((v) => v.caIds.includes(carga.caId)), parametros, paradasEmCliente);
+        if (r.viagens === 0) {
+            const naJanela = viagens.filter((v) => {
+                const d = diasEntre(diaLocal(v.inicio), carga.dataEntrega);
+                return d >= -parametros.diasAntes && d <= parametros.diasDepois;
+            }).length;
+            const comCoordenada = r.clientesTotal - r.semCoordenada;
+            r.observacao = comCoordenada === 0
+                ? 'nenhum cliente da carga tem coordenada confiável'
+                : naJanela === 0
+                    ? 'caminhão não saiu da base perto da data da carga (ou sem dados de GPS)'
+                    : `caminhão saiu ${naJanela}x perto da data, mas não parou perto de nenhum cliente da carga`;
+        }
+        return r;
+    });
 
     // Classifica cada parada pra gravar: na base, em cliente, fora de
     // cliente (dentro de uma viagem de carga) ou sem carga (viagem que não
@@ -468,5 +530,6 @@ module.exports = {
     atribuirViagens,
     resultadoDaCarga,
     processarVeiculo,
+    descartarCoordenadasGenericas,
     diaLocal
 };

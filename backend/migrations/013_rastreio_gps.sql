@@ -35,6 +35,9 @@ CREATE INDEX IF NOT EXISTS idx_rastreio_cargas_data ON rastreio_cargas(data_entr
 -- leva várias cargas numa viagem só; km e tempo fora de cliente ficam
 -- rateados entre elas).
 ALTER TABLE rastreio_cargas ADD COLUMN IF NOT EXISTS cargas_na_viagem INTEGER;
+-- Por que a carga ficou sem viagem (ajuda a separar falha de cadastro de
+-- caminhão que não saiu).
+ALTER TABLE rastreio_cargas ADD COLUMN IF NOT EXISTS observacao TEXT;
 
 -- Uma linha por cliente da carga (as várias notas do mesmo cliente ficam
 -- juntas em vd_codigos).
@@ -89,3 +92,7 @@ CREATE TABLE IF NOT EXISTS rastreio_dias (
     processado_em TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (placa, data)
 );
+
+-- Cliente cuja coordenada no WiBi é genérica (a mesma de vários outros
+-- clientes: centro da cidade, geocodificação falhou).
+ALTER TABLE rastreio_visitas ADD COLUMN IF NOT EXISTS coordenada_generica BOOLEAN NOT NULL DEFAULT FALSE;

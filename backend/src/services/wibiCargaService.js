@@ -327,7 +327,7 @@ async function listarCargasDespachadasPorPeriodo(de, ate) {
                    cv.vd_codigo, v.cl_codigo, v.vd_status, v.vd_valortotal,
                    en.en_nome_completo, en.en_nome_abreviado,
                    cl.cl_latitude, cl.cl_longitude,
-                   ed.ed_latitude, ed.ed_longitude,
+                   ed.ed_latitude, ed.ed_longitude, ed.ed_error,
                    cid.cd_descricao
             FROM dbo.t_carga ca
             LEFT JOIN dbo.t_veiculos ve ON ve.ve_codigo = ca.ve_codigo
@@ -362,12 +362,19 @@ async function listarCargasDespachadasPorPeriodo(de, ate) {
         // t_enderecos pode ter mais de uma linha por entidade: a mesma
         // venda viria repetida. Fica a primeira, e as coordenadas das
         // outras linhas entram como candidatas.
-        const lat = parseFloat(row.ed_latitude ?? row.cl_latitude) || null;
-        const lng = parseFloat(row.ed_longitude ?? row.cl_longitude) || null;
-        const coordenada = lat != null && lng != null ? { lat, lng, origem: 'cadastro' } : null;
+        // Coordenadas candidatas: a do endereço geocodado (descartada se o
+        // próprio WiBi marcou erro de geocodificação em ed_error) e a do
+        // cadastro do cliente.
+        const candidatas = [];
+        const edLat = parseFloat(row.ed_latitude) || null;
+        const edLng = parseFloat(row.ed_longitude) || null;
+        if (edLat != null && edLng != null && !row.ed_error) candidatas.push({ lat: edLat, lng: edLng, origem: 'endereco' });
+        const clLat = parseFloat(row.cl_latitude) || null;
+        const clLng = parseFloat(row.cl_longitude) || null;
+        if (clLat != null && clLng != null) candidatas.push({ lat: clLat, lng: clLng, origem: 'cliente' });
         const existente = carga.vendas.find((v) => v.vdCodigo === row.vd_codigo);
         if (existente) {
-            if (coordenada) existente.coordenadas.push(coordenada);
+            existente.coordenadas.push(...candidatas);
             continue;
         }
         carga.vendas.push({
@@ -377,7 +384,7 @@ async function listarCargasDespachadasPorPeriodo(de, ate) {
             cidade: row.cd_descricao || null,
             valorTotal: Number(row.vd_valortotal) || 0,
             cancelada: row.vd_status === 12,
-            coordenadas: coordenada ? [coordenada] : []
+            coordenadas: candidatas
         });
     }
     return [...cargas.values()];

@@ -13,7 +13,7 @@ const { pool } = require('../db/pg');
 const { origem } = require('../config/origem');
 const { listarCargasDespachadasPorPeriodo } = require('./wibiCargaService');
 const { obterPosicoesDoDia } = require('./pointTrackService');
-const { processarVeiculo, diaLocal } = require('./rastreioAlgoritmo');
+const { processarVeiculo, descartarCoordenadasGenericas, diaLocal, PARAMETROS } = require('./rastreioAlgoritmo');
 
 const MAX_DIAS_POR_EXECUCAO = 130;
 const PAUSA_ENTRE_CONSULTAS_MS = 250;
@@ -70,25 +70,25 @@ async function gravarResultado(client, carga, r) {
             (wibi_ca_id, data_entrega, placa, roteiro, status_wibi, situacao,
              saida_base_em, saiu_da_base, retorno_base_em, em_andamento, viagens, km,
              clientes_total, visitados, nao_visitados, sem_coordenada,
-             minutos_em_clientes, minutos_parado_fora, cargas_na_viagem)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
+             minutos_em_clientes, minutos_parado_fora, cargas_na_viagem, observacao)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
         [
             carga.caId, carga.dataEntrega, carga.placa, carga.roteiroNome, carga.status,
             r.viagens > 0 ? 'ok' : 'sem_viagem',
             r.saidaBase, r.saiuDaBase, r.retornoBase, r.emAndamento, r.viagens, r.km,
             r.clientesTotal, r.visitados, r.naoVisitados, r.semCoordenada,
-            r.minutosEmClientes, r.minutosParadoForaDeCliente, r.cargasNaViagem
+            r.minutosEmClientes, r.minutosParadoForaDeCliente, r.cargasNaViagem, r.observacao || null
         ]
     );
     for (const v of r.visitas) {
         await client.query(
             `INSERT INTO rastreio_visitas
                 (wibi_ca_id, wibi_cl_codigo, cliente_nome, cidade, vd_codigos, valor_total, canceladas,
-                 situacao, chegada_em, saida_em, minutos_parado, paradas, distancia_m, compartilhada)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+                 situacao, chegada_em, saida_em, minutos_parado, paradas, distancia_m, compartilhada, coordenada_generica)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
             [
                 carga.caId, v.clCodigo, v.clienteNome, v.cidade, v.vdCodigos, v.valorTotal, v.canceladas,
-                v.situacao, v.chegada, v.saida, v.minutosParado, v.paradas, v.distanciaM, v.compartilhada
+                v.situacao, v.chegada, v.saida, v.minutosParado, v.paradas, v.distanciaM, v.compartilhada, v.coordenadaGenerica
             ]
         );
     }
@@ -163,10 +163,11 @@ async function processarPeriodo(de, ate, { log = console.log } = {}) {
     if (de > ate) throw new Error('Período inválido.');
 
     const cargasTodas = await listarCargasDespachadasPorPeriodo(somarDias(de, -1), somarDias(ate, 1));
+    const genericas = descartarCoordenadasGenericas(cargasTodas);
     await acrescentarCoordenadasConferidas(cargasTodas);
     const noPeriodo = (c) => c.dataEntrega >= de && c.dataEntrega <= ate;
     const alvo = cargasTodas.filter(noPeriodo);
-    log(`Rastreio ${de} a ${ate}: ${alvo.length} cargas despachadas no WiBi.`);
+    log(`Rastreio ${de} a ${ate}: ${alvo.length} cargas despachadas no WiBi, ${genericas} coordenadas genéricas descartadas.`);
 
     const porPlaca = new Map();
     for (const c of cargasTodas) {
@@ -196,7 +197,7 @@ async function processarPeriodo(de, ate, { log = console.log } = {}) {
         // Só os dias em que o veículo teve carga (mais 1 dia antes e depois).
         const dias = new Set();
         for (const c of doPeriodo) {
-            for (const d of [-1, 0, 1]) {
+            for (let d = -PARAMETROS.diasAntes; d <= PARAMETROS.diasDepois; d++) {
                 const dia = somarDias(c.dataEntrega, d);
                 if (dia <= hoje) dias.add(dia);
             }

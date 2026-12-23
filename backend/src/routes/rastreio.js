@@ -155,6 +155,45 @@ router.post('/processar', asyncHandler(async (req, res) => {
     res.status(202).json({ ok: true, mensagem: `Processando ${de} a ${ate} em segundo plano.` });
 }));
 
+// Diagnóstico: o que ficou de fora e por quê (por placa e por motivo), e
+// quantos clientes estão com coordenada genérica ou não visitados longe.
+router.get('/diagnostico', asyncHandler(async (req, res) => {
+    const p = periodo(req, res, 120);
+    if (!p) return;
+    const porPlaca = await pool.query(
+        `SELECT COALESCE(placa, '(sem placa)') AS placa,
+                COUNT(*) AS cargas,
+                COUNT(*) FILTER (WHERE situacao = 'ok') AS ok,
+                COUNT(*) FILTER (WHERE situacao = 'sem_viagem') AS sem_viagem,
+                COUNT(*) FILTER (WHERE situacao = 'sem_rastreador') AS sem_rastreador,
+                COUNT(*) FILTER (WHERE situacao = 'sem_placa') AS sem_placa,
+                ROUND(AVG(clientes_total), 1) AS clientes_por_carga
+         FROM rastreio_cargas WHERE data_entrega BETWEEN $1 AND $2
+         GROUP BY 1 ORDER BY cargas DESC`,
+        [p.de, p.ate]
+    );
+    const motivos = await pool.query(
+        `SELECT observacao, COUNT(*) AS cargas
+         FROM rastreio_cargas WHERE data_entrega BETWEEN $1 AND $2 AND situacao = 'sem_viagem'
+         GROUP BY 1 ORDER BY 2 DESC`,
+        [p.de, p.ate]
+    );
+    const visitas = await pool.query(
+        `SELECT v.situacao, v.coordenada_generica,
+                CASE WHEN v.situacao <> 'nao_visitado' THEN NULL
+                     WHEN v.distancia_m < 1000 THEN 'até 1 km'
+                     WHEN v.distancia_m < 5000 THEN '1 a 5 km'
+                     WHEN v.distancia_m IS NULL THEN 'sem parada'
+                     ELSE 'mais de 5 km' END AS distancia_parada_mais_perto,
+                COUNT(*) AS clientes
+         FROM rastreio_visitas v JOIN rastreio_cargas c USING (wibi_ca_id)
+         WHERE c.data_entrega BETWEEN $1 AND $2 AND c.situacao = 'ok'
+         GROUP BY 1, 2, 3 ORDER BY 1, 2, 3`,
+        [p.de, p.ate]
+    );
+    res.json({ de: p.de, ate: p.ate, porPlaca: porPlaca.rows, motivosSemViagem: motivos.rows, visitas: visitas.rows });
+}));
+
 router.get('/status', asyncHandler(async (req, res) => {
     const resumo = await pool.query(
         `SELECT to_char(MIN(data_entrega), 'YYYY-MM-DD') AS primeira_data,

@@ -6,7 +6,8 @@ const {
     parseDataHoraPointTrack,
     normalizarPosicoes,
     detectarParadas,
-    processarVeiculo
+    processarVeiculo,
+    descartarCoordenadasGenericas
 } = require('../src/services/rastreioAlgoritmo');
 
 const ORIGEM = { lat: -3.705191, lng: -40.337928 };
@@ -216,34 +217,100 @@ test('pernoite fora da base separa a viagem e cada dia vai pra sua carga', () =>
 test('uma viagem que atende duas cargas (atacarejo) vale pras duas, com km rateado', () => {
     const ASSAI = ponto(60, 0);
     const MIX = ponto(62, 2);
-    const cru = gerarTrajeto('2026-12-22T03:00:00', [
-        { parado: true, minutos: 10 },
-        { para: ASSAI, minutos: 90 },
-        { parado: true, minutos: 300 }, // fila pra descarregar no Assaí
-        { para: MIX, minutos: 10 },
-        { parado: true, minutos: 60 },
-        { para: ORIGEM, minutos: 90 },
-        { parado: true, minutos: 10 }
-    ]);
+    const cru = [
+        ...gerarTrajeto('2026-12-22T03:00:00', [
+            { parado: true, minutos: 10 },
+            { para: ASSAI, minutos: 90 },
+            { parado: true, minutos: 300 }, // fila pra descarregar no Assaí
+            { para: MIX, minutos: 10 },
+            { parado: true, minutos: 60 },
+            { para: ORIGEM, minutos: 90 },
+            { parado: true, minutos: 10 }
+        ]),
+        ...gerarTrajeto('2026-12-24T03:00:00', [
+            { parado: true, minutos: 10 },
+            { para: ASSAI, minutos: 90 },
+            { parado: true, minutos: 120 },
+            { para: ORIGEM, minutos: 90 },
+            { parado: true, minutos: 10 }
+        ])
+    ];
     const vendaDe = (cl, p) => ({ vdCodigo: cl, clCodigo: cl, clienteNome: `C${cl}`, coordenadas: [p] });
     const r = processarVeiculo({
         posicoesCruas: cru,
         cargas: [
             { caId: 1, dataEntrega: '2026-12-22', placa: 'X', vendas: [vendaDe(1, ASSAI)] },
             { caId: 2, dataEntrega: '2026-12-22', placa: 'X', vendas: [vendaDe(2, MIX)] },
-            // carga do dia seguinte pro mesmo Assaí não pode puxar a viagem de hoje
-            { caId: 3, dataEntrega: '2026-12-23', placa: 'X', vendas: [vendaDe(3, ASSAI)] }
+            // carga de outro dia pro mesmo Assaí fica com a viagem do dia dela
+            { caId: 3, dataEntrega: '2026-12-24', placa: 'X', vendas: [vendaDe(3, ASSAI)] }
         ],
         origem: ORIGEM
     });
     const [c1, c2, c3] = [1, 2, 3].map((id) => r.resultados.find((x) => x.caId === id));
     assert.equal(c1.visitados, 1);
     assert.equal(c2.visitados, 1);
-    assert.equal(c3.viagens, 0);
+    assert.equal(c3.viagens, 1);
+    assert.ok(c3.saidaBase > c1.retornoBase);
+    assert.ok(c3.visitas[0].minutosParado < 130);
     assert.equal(c1.cargasNaViagem, 2);
     assert.ok(c1.visitas[0].minutosParado >= 295);
     // a parada no Mix não é "fora de cliente" pra carga do Assaí
     assert.equal(c1.minutosParadoForaDeCliente, 0);
     assert.ok(Math.abs(c1.km - c2.km) < 0.2 && c1.km > 50, `km ${c1.km}`);
     assert.equal(r.paradas.filter((pa) => pa.tipo === 'fora_de_cliente').length, 0);
+});
+
+test('carga que ficou aberta e saiu 2 dias depois ainda acha a viagem', () => {
+    const A = ponto(20, 0);
+    const cru = gerarTrajeto('2026-12-24T06:00:00', [
+        { parado: true, minutos: 10 },
+        { para: A, minutos: 30 },
+        { parado: true, minutos: 20 },
+        { para: ORIGEM, minutos: 30 },
+        { parado: true, minutos: 10 }
+    ]);
+    const r = processarVeiculo({
+        posicoesCruas: cru,
+        cargas: [{ caId: 9, dataEntrega: '2026-12-22', placa: 'X', vendas: [{ vdCodigo: 1, clCodigo: 1, clienteNome: 'A', coordenadas: [A] }] }],
+        origem: ORIGEM
+    });
+    assert.equal(r.resultados[0].visitados, 1);
+});
+
+test('carga sem viagem explica o motivo', () => {
+    const A = ponto(20, 0);
+    const cru = gerarTrajeto('2026-12-22T06:00:00', [
+        { parado: true, minutos: 10 },
+        { para: ponto(-20, 0), minutos: 30 },
+        { parado: true, minutos: 20 },
+        { para: ORIGEM, minutos: 30 },
+        { parado: true, minutos: 10 }
+    ]);
+    const r = processarVeiculo({
+        posicoesCruas: cru,
+        cargas: [{ caId: 9, dataEntrega: '2026-12-22', placa: 'X', vendas: [{ vdCodigo: 1, clCodigo: 1, clienteNome: 'A', coordenadas: [A] }] }],
+        origem: ORIGEM
+    });
+    assert.equal(r.resultados[0].viagens, 0);
+    assert.match(r.resultados[0].observacao, /saiu 1x/);
+});
+
+test('coordenada repetida em 3 ou mais clientes é descartada como genérica', () => {
+    const centro = { lat: -3.5612, lng: -41.0921 };
+    const proprio = { lat: -3.55, lng: -41.08 };
+    const cargas = [{
+        caId: 1,
+        vendas: [
+            { clCodigo: 1, coordenadas: [{ ...centro }] },
+            { clCodigo: 2, coordenadas: [{ ...centro }] },
+            { clCodigo: 3, coordenadas: [{ lat: centro.lat + 0.00001, lng: centro.lng }, { ...proprio }] },
+            { clCodigo: 4, coordenadas: [{ lat: -3.4, lng: -41.0 }] }
+        ]
+    }];
+    assert.equal(descartarCoordenadasGenericas(cargas), 1);
+    const [v1, , v3, v4] = cargas[0].vendas;
+    assert.equal(v1.coordenadas.length, 0);
+    assert.equal(v1.coordenadaGenerica, true);
+    assert.deepEqual(v3.coordenadas, [proprio]);
+    assert.equal(v4.coordenadas.length, 1);
 });
