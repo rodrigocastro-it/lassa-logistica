@@ -70,14 +70,14 @@ async function gravarResultado(client, carga, r) {
             (wibi_ca_id, data_entrega, placa, roteiro, status_wibi, situacao,
              saida_base_em, saiu_da_base, retorno_base_em, em_andamento, viagens, km,
              clientes_total, visitados, nao_visitados, sem_coordenada,
-             minutos_em_clientes, minutos_parado_fora)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+             minutos_em_clientes, minutos_parado_fora, cargas_na_viagem)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
         [
             carga.caId, carga.dataEntrega, carga.placa, carga.roteiroNome, carga.status,
             r.viagens > 0 ? 'ok' : 'sem_viagem',
             r.saidaBase, r.saiuDaBase, r.retornoBase, r.emAndamento, r.viagens, r.km,
             r.clientesTotal, r.visitados, r.naoVisitados, r.semCoordenada,
-            r.minutosEmClientes, r.minutosParadoForaDeCliente
+            r.minutosEmClientes, r.minutosParadoForaDeCliente, r.cargasNaViagem
         ]
     );
     for (const v of r.visitas) {

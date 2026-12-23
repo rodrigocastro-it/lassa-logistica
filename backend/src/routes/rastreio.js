@@ -32,7 +32,7 @@ router.get('/cargas', asyncHandler(async (req, res) => {
         `SELECT wibi_ca_id, to_char(data_entrega, 'YYYY-MM-DD') AS data_entrega, placa, roteiro, status_wibi, situacao,
                 saida_base_em, saiu_da_base, retorno_base_em, em_andamento, viagens, km,
                 clientes_total, visitados, nao_visitados, sem_coordenada,
-                minutos_em_clientes, minutos_parado_fora,
+                minutos_em_clientes, minutos_parado_fora, cargas_na_viagem,
                 ROUND(EXTRACT(EPOCH FROM (retorno_base_em - saida_base_em)) / 3600.0, 1) AS horas_rota,
                 processado_em
          FROM rastreio_cargas

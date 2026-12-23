@@ -212,3 +212,38 @@ test('pernoite fora da base separa a viagem e cada dia vai pra sua carga', () =>
     assert.equal(r.resultados.find((x) => x.caId === 2).visitados, 1);
     assert.equal(r.resultados.find((x) => x.caId === 2).retornoBase !== null, true);
 });
+
+test('uma viagem que atende duas cargas (atacarejo) vale pras duas, com km rateado', () => {
+    const ASSAI = ponto(60, 0);
+    const MIX = ponto(62, 2);
+    const cru = gerarTrajeto('2026-12-22T03:00:00', [
+        { parado: true, minutos: 10 },
+        { para: ASSAI, minutos: 90 },
+        { parado: true, minutos: 300 }, // fila pra descarregar no Assaí
+        { para: MIX, minutos: 10 },
+        { parado: true, minutos: 60 },
+        { para: ORIGEM, minutos: 90 },
+        { parado: true, minutos: 10 }
+    ]);
+    const vendaDe = (cl, p) => ({ vdCodigo: cl, clCodigo: cl, clienteNome: `C${cl}`, coordenadas: [p] });
+    const r = processarVeiculo({
+        posicoesCruas: cru,
+        cargas: [
+            { caId: 1, dataEntrega: '2026-12-22', placa: 'X', vendas: [vendaDe(1, ASSAI)] },
+            { caId: 2, dataEntrega: '2026-12-22', placa: 'X', vendas: [vendaDe(2, MIX)] },
+            // carga do dia seguinte pro mesmo Assaí não pode puxar a viagem de hoje
+            { caId: 3, dataEntrega: '2026-12-23', placa: 'X', vendas: [vendaDe(3, ASSAI)] }
+        ],
+        origem: ORIGEM
+    });
+    const [c1, c2, c3] = [1, 2, 3].map((id) => r.resultados.find((x) => x.caId === id));
+    assert.equal(c1.visitados, 1);
+    assert.equal(c2.visitados, 1);
+    assert.equal(c3.viagens, 0);
+    assert.equal(c1.cargasNaViagem, 2);
+    assert.ok(c1.visitas[0].minutosParado >= 295);
+    // a parada no Mix não é "fora de cliente" pra carga do Assaí
+    assert.equal(c1.minutosParadoForaDeCliente, 0);
+    assert.ok(Math.abs(c1.km - c2.km) < 0.2 && c1.km > 50, `km ${c1.km}`);
+    assert.equal(r.paradas.filter((pa) => pa.tipo === 'fora_de_cliente').length, 0);
+});

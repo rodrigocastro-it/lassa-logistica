@@ -31,6 +31,11 @@ CREATE TABLE IF NOT EXISTS rastreio_cargas (
 );
 CREATE INDEX IF NOT EXISTS idx_rastreio_cargas_data ON rastreio_cargas(data_entrega);
 
+-- Quantas cargas do WiBi foram na mesma viagem (caminhão de atacarejo
+-- leva várias cargas numa viagem só; km e tempo fora de cliente ficam
+-- rateados entre elas).
+ALTER TABLE rastreio_cargas ADD COLUMN IF NOT EXISTS cargas_na_viagem INTEGER;
+
 -- Uma linha por cliente da carga (as várias notas do mesmo cliente ficam
 -- juntas em vd_codigos).
 CREATE TABLE IF NOT EXISTS rastreio_visitas (

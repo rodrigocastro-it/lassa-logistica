@@ -271,35 +271,42 @@ const diaLocal = (data) => new Date(data.getTime() - 3 * 3600000).toISOString().
 const diasEntre = (a, b) => Math.round((new Date(`${a}T00:00:00Z`) - new Date(`${b}T00:00:00Z`)) / 86400000);
 
 /**
- * Atribui cada viagem do veículo à carga (do mesmo veículo) cujos clientes
- * mais aparecem nas paradas dela. Só concorrem cargas com data de entrega
- * até 1 dia antes/depois do dia em que a viagem começou. Empate: a carga
- * com data mais próxima, depois o menor número. Viagem sem nenhum cliente
- * casado fica sem carga (posto, oficina, deslocamento sem entrega).
+ * Atribui cada viagem do veículo às cargas (do mesmo veículo) cujos
+ * clientes aparecem nas paradas dela. Só concorrem cargas com data de
+ * entrega até 1 dia antes/depois do dia em que a viagem começou, e entre
+ * as que casaram ficam só as de data mais próxima (cliente que recebe todo
+ * dia não puxa a carga do dia seguinte pra viagem de hoje). Viagem sem
+ * nenhum cliente casado fica sem carga (posto, oficina, deslocamento).
  *
- * Uma carga pode ficar com mais de uma viagem (voltou na base no meio do
- * dia e saiu de novo), e duas cargas do mesmo veículo no mesmo dia ficam
- * cada uma com a viagem em que os clientes dela foram visitados.
+ * Uma viagem pode atender várias cargas: visto nos dados reais em
+ * 2026-12-23, os caminhões de atacarejo (Assaí, Mix Mateus, Frangolândia)
+ * levam numa viagem só cargas separadas no WiBi. E uma carga pode ter mais
+ * de uma viagem (voltou na base no meio do dia e saiu de novo).
+ * `caId` é a carga principal (mais clientes casados), usada pra marcar as
+ * paradas; `caIds` são todas as cargas da viagem.
  */
 function atribuirViagens(viagens, cargas, parametros = PARAMETROS) {
     const clientesPorCarga = new Map(cargas.map((c) => [c.caId, clientesDaCarga(c.vendas)]));
     return viagens.map((v) => {
         const diaViagem = diaLocal(v.inicio);
-        let melhor = null;
+        const candidatos = [];
         for (const carga of cargas) {
             const distanciaDias = Math.abs(diasEntre(carga.dataEntrega, diaViagem));
             if (distanciaDias > 1) continue;
             const casados = contarClientesNaViagem(v, clientesPorCarga.get(carga.caId), parametros);
-            if (casados === 0) continue;
-            const candidato = { caId: carga.caId, casados, distanciaDias };
-            if (!melhor
-                || candidato.casados > melhor.casados
-                || (candidato.casados === melhor.casados && candidato.distanciaDias < melhor.distanciaDias)
-                || (candidato.casados === melhor.casados && candidato.distanciaDias === melhor.distanciaDias && candidato.caId < melhor.caId)) {
-                melhor = candidato;
-            }
+            if (casados > 0) candidatos.push({ caId: carga.caId, casados, distanciaDias });
         }
-        return { ...v, caId: melhor ? melhor.caId : null, clientesCasados: melhor ? melhor.casados : 0 };
+        if (candidatos.length === 0) return { ...v, caId: null, caIds: [], clientesCasados: 0 };
+        const menorDistancia = Math.min(...candidatos.map((c) => c.distanciaDias));
+        const ficam = candidatos
+            .filter((c) => c.distanciaDias === menorDistancia)
+            .sort((a, b) => b.casados - a.casados || a.caId - b.caId);
+        return {
+            ...v,
+            caId: ficam[0].caId,
+            caIds: ficam.map((c) => c.caId),
+            clientesCasados: ficam.reduce((s, c) => s + c.casados, 0)
+        };
     });
 }
 
@@ -313,10 +320,13 @@ function atribuirViagens(viagens, cargas, parametros = PARAMETROS) {
  *    eles ficam marcados como compartilhada.
  *  - nao_visitado: tem coordenada, mas nenhuma parada perto.
  *  - sem_coordenada: o cadastro não tem GPS, não dá pra saber.
- * Paradas da viagem que não casaram com nenhum cliente vão pra
+ * Paradas da viagem que não casaram com nenhum cliente (desta carga nem
+ * de outra carga que foi na mesma viagem -- `paradasEmCliente`) vão pra
  * paradasForaDeCliente (almoço, posto, ou cliente com cadastro errado).
+ * Viagem dividida entre várias cargas tem km e tempo fora de cliente
+ * rateados entre elas, pra soma da semana não contar em dobro.
  */
-function resultadoDaCarga(carga, viagensDaCarga, parametros = PARAMETROS) {
+function resultadoDaCarga(carga, viagensDaCarga, parametros = PARAMETROS, paradasEmCliente = new Set()) {
     const clientes = clientesDaCarga(carga.vendas);
     const paradas = viagensDaCarga.flatMap((v) => v.paradas);
     const usadas = new Set();
@@ -363,7 +373,13 @@ function resultadoDaCarga(carga, viagensDaCarga, parametros = PARAMETROS) {
         delete v.paradasRef;
     }
 
-    const foraDeCliente = paradas.filter((pa) => !usadas.has(pa));
+    const foraDeCliente = paradas.filter((pa) => !usadas.has(pa) && !paradasEmCliente.has(pa));
+    const foraSet = new Set(foraDeCliente);
+    const divisao = (v) => Math.max(1, (v.caIds || []).length);
+    const minutosFora = viagensDaCarga.reduce(
+        (s, v) => s + v.paradas.filter((pa) => foraSet.has(pa)).reduce((t, pa) => t + pa.minutos, 0) / divisao(v),
+        0
+    );
     const ordenadas = [...viagensDaCarga].sort((a, b) => a.inicio - b.inicio);
     const primeira = ordenadas[0];
     const ultima = ordenadas[ordenadas.length - 1];
@@ -378,13 +394,14 @@ function resultadoDaCarga(carga, viagensDaCarga, parametros = PARAMETROS) {
         retornoBase: ultima && !ultima.semRetorno ? ultima.fim : null,
         emAndamento: !!(ultima && ultima.semRetorno),
         viagens: ordenadas.length,
-        km: Math.round(ordenadas.reduce((s, v) => s + v.km, 0) * 10) / 10,
+        km: Math.round(ordenadas.reduce((s, v) => s + v.km / divisao(v), 0) * 10) / 10,
+        cargasNaViagem: ordenadas.reduce((m, v) => Math.max(m, divisao(v)), 0),
         clientesTotal: visitas.length,
         visitados: contar('visitado'),
         naoVisitados: contar('nao_visitado'),
         semCoordenada: contar('sem_coordenada'),
         minutosEmClientes: Math.round(visitas.reduce((s, v) => s + v.minutosParado, 0) * 10) / 10,
-        minutosParadoForaDeCliente: Math.round(foraDeCliente.reduce((s, pa) => s + pa.minutos, 0) * 10) / 10,
+        minutosParadoForaDeCliente: Math.round(minutosFora * 10) / 10,
         visitas,
         paradasForaDeCliente: foraDeCliente
     };
@@ -400,16 +417,28 @@ function processarVeiculo({ posicoesCruas, cargas, origem, parametros = PARAMETR
     const viagens = atribuirViagens(separarViagens(posicoes, paradas, origem, parametros), cargas, parametros);
     const naBase = (pa) => distM(pa, origem) <= parametros.raioBaseM;
 
+    // Paradas que caíram perto de algum cliente de alguma carga da viagem.
+    const clientesPorCarga = new Map(cargas.map((c) => [c.caId, clientesDaCarga(c.vendas)]));
+    const paradasEmCliente = new Set();
+    for (const v of viagens) {
+        const clientes = v.caIds.flatMap((id) => clientesPorCarga.get(id) || []);
+        for (const pa of v.paradas) {
+            if (clientes.some((c) => c.coordenadas.length > 0 && distanciaClienteM(pa, c) <= parametros.raioClienteM)) {
+                paradasEmCliente.add(pa);
+            }
+        }
+    }
+
     const resultados = cargas.map((carga) => resultadoDaCarga(
         carga,
-        viagens.filter((v) => v.caId === carga.caId),
-        parametros
+        viagens.filter((v) => v.caIds.includes(carga.caId)),
+        parametros,
+        paradasEmCliente
     ));
 
     // Classifica cada parada pra gravar: na base, em cliente, fora de
     // cliente (dentro de uma viagem de carga) ou sem carga (viagem que não
     // casou com nenhuma carga: posto, oficina, deslocamento).
-    const foraDeCliente = new Set(resultados.flatMap((r) => r.paradasForaDeCliente));
     const cargaDaParada = new Map();
     for (const v of viagens) for (const pa of v.paradas) cargaDaParada.set(pa, v.caId);
     for (const pa of paradas) {
@@ -417,7 +446,7 @@ function processarVeiculo({ posicoesCruas, cargas, origem, parametros = PARAMETR
         pa.caId = caId;
         if (naBase(pa)) pa.tipo = 'base';
         else if (caId == null) pa.tipo = 'sem_carga';
-        else pa.tipo = foraDeCliente.has(pa) ? 'fora_de_cliente' : 'cliente';
+        else pa.tipo = paradasEmCliente.has(pa) ? 'cliente' : 'fora_de_cliente';
     }
 
     return {
