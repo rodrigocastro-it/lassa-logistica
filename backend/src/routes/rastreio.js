@@ -191,7 +191,59 @@ router.get('/diagnostico', asyncHandler(async (req, res) => {
          GROUP BY 1, 2, 3 ORDER BY 1, 2, 3`,
         [p.de, p.ate]
     );
-    res.json({ de: p.de, ate: p.ate, porPlaca: porPlaca.rows, motivosSemViagem: motivos.rows, visitas: visitas.rows });
+    // Cliente não visitado pelo caminhão da carga, mas com parada de OUTRO
+    // caminhão a até ~300 m entre 1 dia antes e 3 depois: sinal de que a
+    // placa da carga no WiBi não é o caminhão que fez a entrega.
+    const outroCaminhao = await pool.query(
+        `WITH nv AS (
+            SELECT v.id, v.latitude, v.longitude, c.placa, c.data_entrega
+            FROM rastreio_visitas v JOIN rastreio_cargas c USING (wibi_ca_id)
+            WHERE c.data_entrega BETWEEN $1 AND $2 AND v.situacao = 'nao_visitado' AND v.latitude IS NOT NULL
+         ), achou AS (
+            SELECT DISTINCT ON (nv.id) nv.id, nv.placa AS placa_wibi, p.placa AS placa_gps
+            FROM nv JOIN rastreio_paradas p
+              ON p.placa <> nv.placa AND p.tipo <> 'base'
+             AND p.inicio_em >= (nv.data_entrega - 1)::timestamp AT TIME ZONE 'America/Fortaleza'
+             AND p.inicio_em < (nv.data_entrega + 4)::timestamp AT TIME ZONE 'America/Fortaleza'
+             AND p.latitude BETWEEN nv.latitude - 0.0027 AND nv.latitude + 0.0027
+             AND p.longitude BETWEEN nv.longitude - 0.0027 AND nv.longitude + 0.0027
+            ORDER BY nv.id, p.inicio_em
+         )
+         SELECT placa_wibi, placa_gps, COUNT(*) AS clientes
+         FROM achou GROUP BY 1, 2 ORDER BY 3 DESC LIMIT 25`,
+        [p.de, p.ate]
+    );
+    const totalNaoVisitados = await pool.query(
+        `SELECT COUNT(*) AS total FROM rastreio_visitas v JOIN rastreio_cargas c USING (wibi_ca_id)
+         WHERE c.data_entrega BETWEEN $1 AND $2 AND v.situacao = 'nao_visitado'`,
+        [p.de, p.ate]
+    );
+    const origens = await pool.query(
+        `SELECT v.coord_origem, v.situacao, COUNT(*) AS clientes
+         FROM rastreio_visitas v JOIN rastreio_cargas c USING (wibi_ca_id)
+         WHERE c.data_entrega BETWEEN $1 AND $2 AND v.coord_origem IS NOT NULL
+         GROUP BY 1, 2 ORDER BY 1, 2`,
+        [p.de, p.ate]
+    );
+    const amostraLonge = await pool.query(
+        `SELECT c.wibi_ca_id, to_char(c.data_entrega, 'DD/MM') AS data, c.placa, v.cliente_nome, v.cidade,
+                v.latitude, v.longitude, v.coord_origem, ROUND(v.distancia_m / 1000.0, 1) AS km_da_parada_mais_perto
+         FROM rastreio_visitas v JOIN rastreio_cargas c USING (wibi_ca_id)
+         WHERE c.data_entrega BETWEEN $1 AND $2 AND v.situacao = 'nao_visitado' AND v.distancia_m > 5000
+         ORDER BY random() LIMIT 15`,
+        [p.de, p.ate]
+    );
+    res.json({
+        de: p.de,
+        ate: p.ate,
+        porPlaca: porPlaca.rows,
+        motivosSemViagem: motivos.rows,
+        visitas: visitas.rows,
+        naoVisitadosTotal: Number(totalNaoVisitados.rows[0].total),
+        naoVisitadosComParadaDeOutroCaminhao: outroCaminhao.rows,
+        coordenadasPorOrigem: origens.rows,
+        amostraNaoVisitadosLonge: amostraLonge.rows
+    });
 }));
 
 router.get('/status', asyncHandler(async (req, res) => {

@@ -261,6 +261,19 @@ function clientesDaCarga(vendas) {
     return [...porCliente.values()];
 }
 
+/** Coordenada do cliente mais perto de alguma das paradas (pra gravar). */
+function coordenadaUsada(cliente, paradas) {
+    let melhor = cliente.coordenadas[0] || null;
+    let menor = Infinity;
+    for (const c of cliente.coordenadas) {
+        for (const pa of paradas) {
+            const d = distM(pa, c);
+            if (d < menor) { menor = d; melhor = c; }
+        }
+    }
+    return melhor;
+}
+
 /** Menor distância (m) entre a parada e qualquer coordenada do cliente. */
 function distanciaClienteM(parada, cliente) {
     let menor = Infinity;
@@ -394,6 +407,7 @@ function resultadoDaCarga(carga, viagensDaCarga, parametros = PARAMETROS, parada
             const maisPerto = paradas.reduce((m, pa) => Math.min(m, distanciaClienteM(pa, c)), Infinity);
             return {
                 ...c,
+                coordenada: coordenadaUsada(c, paradas),
                 situacao: 'nao_visitado',
                 chegada: null,
                 saida: null,
@@ -407,6 +421,7 @@ function resultadoDaCarga(carga, viagensDaCarga, parametros = PARAMETROS, parada
         return {
             ...c,
             situacao: 'visitado',
+            coordenada: coordenadaUsada(c, perto.map((x) => x.pa)),
             chegada: perto.reduce((m, x) => (x.pa.inicio < m ? x.pa.inicio : m), perto[0].pa.inicio),
             saida: perto.reduce((m, x) => (x.pa.fim > m ? x.pa.fim : m), perto[0].pa.fim),
             minutosParado: Math.round(perto.reduce((s, x) => s + x.pa.minutos, 0) * 10) / 10,

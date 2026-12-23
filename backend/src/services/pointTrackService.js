@@ -79,10 +79,26 @@ async function garantirLogin() {
     }
 }
 
+// Placa no padrão Mercosul: o 5º caractere (dígito) vira letra (0=A ...
+// 9=J). Um sistema pode ter a placa antiga e o outro a nova (ex.: WiBi
+// OIN8322, Point Track OIN8D22) -- tenta as duas formas.
+function variacoesMercosul(chave) {
+    if (!/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(chave)) return [];
+    const c = chave[4];
+    const troca = /[0-9]/.test(c)
+        ? String.fromCharCode(65 + Number(c))
+        : (c >= 'A' && c <= 'J' ? String(c.charCodeAt(0) - 65) : null);
+    return troca ? [chave.slice(0, 4) + troca + chave.slice(5)] : [];
+}
+
 function rastreadoIdPorPlaca(placa) {
     if (!placa) return null;
-    const entrada = cache.placaParaRastreadoId.get(placa.replace(/[^A-Z0-9]/gi, '').toUpperCase());
-    return entrada ? entrada.id : null;
+    const chave = placa.replace(/[^A-Z0-9]/gi, '').toUpperCase();
+    for (const k of [chave, ...variacoesMercosul(chave)]) {
+        const entrada = cache.placaParaRastreadoId.get(k);
+        if (entrada) return entrada.id;
+    }
+    return null;
 }
 
 /**
@@ -155,4 +171,4 @@ async function obterPosicoesDoDia(placa, data) {
     return dados.posicionamentos || [];
 }
 
-module.exports = { obterPosicaoPorPlaca, obterPosicoesDoDia };
+module.exports = { obterPosicaoPorPlaca, obterPosicoesDoDia, variacoesMercosul };

@@ -84,11 +84,15 @@ async function gravarResultado(client, carga, r) {
         await client.query(
             `INSERT INTO rastreio_visitas
                 (wibi_ca_id, wibi_cl_codigo, cliente_nome, cidade, vd_codigos, valor_total, canceladas,
-                 situacao, chegada_em, saida_em, minutos_parado, paradas, distancia_m, compartilhada, coordenada_generica)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+                 situacao, chegada_em, saida_em, minutos_parado, paradas, distancia_m, compartilhada, coordenada_generica,
+                 latitude, longitude, coord_origem)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
             [
                 carga.caId, v.clCodigo, v.clienteNome, v.cidade, v.vdCodigos, v.valorTotal, v.canceladas,
-                v.situacao, v.chegada, v.saida, v.minutosParado, v.paradas, v.distanciaM, v.compartilhada, v.coordenadaGenerica
+                v.situacao, v.chegada, v.saida, v.minutosParado, v.paradas, v.distanciaM, v.compartilhada, v.coordenadaGenerica,
+                v.coordenada ? v.coordenada.lat.toFixed(7) : null,
+                v.coordenada ? v.coordenada.lng.toFixed(7) : null,
+                v.coordenada ? v.coordenada.origem || null : null
             ]
         );
     }

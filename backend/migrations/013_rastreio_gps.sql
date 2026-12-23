@@ -96,3 +96,10 @@ CREATE TABLE IF NOT EXISTS rastreio_dias (
 -- Cliente cuja coordenada no WiBi é genérica (a mesma de vários outros
 -- clientes: centro da cidade, geocodificação falhou).
 ALTER TABLE rastreio_visitas ADD COLUMN IF NOT EXISTS coordenada_generica BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- Coordenada do cliente usada na comparação (e de onde veio: endereco,
+-- cliente ou conferida), pra conferir cadastro e cruzar com outros caminhões.
+ALTER TABLE rastreio_visitas ADD COLUMN IF NOT EXISTS latitude NUMERIC(10,7);
+ALTER TABLE rastreio_visitas ADD COLUMN IF NOT EXISTS longitude NUMERIC(10,7);
+ALTER TABLE rastreio_visitas ADD COLUMN IF NOT EXISTS coord_origem VARCHAR(15);
+CREATE INDEX IF NOT EXISTS idx_rastreio_paradas_inicio ON rastreio_paradas(inicio_em);

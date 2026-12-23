@@ -314,3 +314,10 @@ test('coordenada repetida em 3 ou mais clientes é descartada como genérica', (
     assert.deepEqual(v3.coordenadas, [proprio]);
     assert.equal(v4.coordenadas.length, 1);
 });
+
+test('placa antiga e Mercosul são a mesma', () => {
+    const { variacoesMercosul } = require('../src/services/pointTrackService');
+    assert.deepEqual(variacoesMercosul('OIN8322'), ['OIN8D22']);
+    assert.deepEqual(variacoesMercosul('UUL8B84'), ['UUL8184']);
+    assert.deepEqual(variacoesMercosul('XYZ'), []);
+});
