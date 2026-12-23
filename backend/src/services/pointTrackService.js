@@ -125,4 +125,34 @@ async function obterPosicaoPorPlaca(placa) {
     };
 }
 
-module.exports = { obterPosicaoPorPlaca };
+/**
+ * Todas as posições de um veículo num dia (YYYY-MM-DD), como a API
+ * devolve -- lista crua, quem usa normaliza (ver rastreioAlgoritmo).
+ * Confirmado rodando a API real em 2026-12-23: PUT com rastreado_id +
+ * data_pesquisa devolve `posicionamentos` com o dia inteiro (~1.750
+ * posições, uma a cada ~50 s), e o histórico vai pelo menos até setembro.
+ * Retorna null se a placa não estiver cadastrada na Point Track.
+ */
+async function obterPosicoesDoDia(placa, data) {
+    await garantirLogin();
+
+    const rastreadoId = rastreadoIdPorPlaca(placa);
+    if (!rastreadoId) return null;
+
+    const res = await fetch(`${BASE_URL}/RestPosicionamento/getPosicionamentos.json`, {
+        method: 'PUT',
+        headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${cache.token}`
+        },
+        body: JSON.stringify({ rastreado_id: rastreadoId, data_pesquisa: data })
+    });
+    const dados = await res.json();
+
+    if (dados.ret_code !== 200) {
+        throw new Error(`Falha ao consultar posições do dia ${data} (${placa}): ${dados.ret_msg}`);
+    }
+    return dados.posicionamentos || [];
+}
+
+module.exports = { obterPosicaoPorPlaca, obterPosicoesDoDia };

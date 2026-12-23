@@ -303,7 +303,88 @@ async function listarVendasSemCarga({ dataInicio, dataFim }) {
     }));
 }
 
+/**
+ * Todas as cargas despachadas (ca_status 'P' em rota ou 'F' finalizada,
+ * confirmado com a Nina em 2026-10-09) com data de entrega no período,
+ * já com as vendas, clientes, cidade e coordenadas -- uma consulta só,
+ * pra o rastreio automático pelo GPS (rastreioService) não precisar fazer
+ * uma consulta por carga ao reprocessar meses de histórico.
+ *
+ * Mesma cadeia de tabelas de getCargaByNumero/getCargaParaAvaliacao.
+ * Venda cancelada (vd_status 12) vem marcada, não excluída: o caminhão
+ * pode ter passado no cliente mesmo assim (cancelamento é lançado quando
+ * o motorista volta). Só leitura.
+ */
+async function listarCargasDespachadasPorPeriodo(de, ate) {
+    const pool = await getWibiPool();
+
+    const result = await pool.request()
+        .input('de', sql.Date, de)
+        .input('ate', sql.Date, ate)
+        .query(`
+            SELECT ca.ca_id, ca.ca_status, ca.ca_data_entrega, pm.pm_placa,
+                   r.ro_descricao,
+                   cv.vd_codigo, v.cl_codigo, v.vd_status, v.vd_valortotal,
+                   en.en_nome_completo, en.en_nome_abreviado,
+                   cl.cl_latitude, cl.cl_longitude,
+                   ed.ed_latitude, ed.ed_longitude,
+                   cid.cd_descricao
+            FROM dbo.t_carga ca
+            LEFT JOIN dbo.t_veiculos ve ON ve.ve_codigo = ca.ve_codigo
+            LEFT JOIN dbo.t_patrimonio pm ON pm.pm_codigo = ve.pm_codigo
+            LEFT JOIN dbo.t_roteiro r ON r.ro_id = ca.ro_id
+            JOIN dbo.t_carga_vendas cv ON cv.ca_id = ca.ca_id
+            JOIN dbo.t_vendas v ON v.vd_codigo = cv.vd_codigo
+            LEFT JOIN dbo.t_clientes cl ON cl.cl_codigo = v.cl_codigo
+            LEFT JOIN dbo.t_entidades en ON en.en_codigo = cl.en_codigo
+            LEFT JOIN dbo.t_enderecos ed ON ed.en_codigo = cl.en_codigo
+            LEFT JOIN dbo.t_cidades cid ON cid.cd_id = ed.cd_id
+            WHERE ca.ca_status IN ('P', 'F')
+              AND ca.ca_data_entrega >= @de AND ca.ca_data_entrega <= @ate
+            ORDER BY ca.ca_id, cv.vd_codigo
+        `);
+
+    const cargas = new Map();
+    for (const row of result.recordset) {
+        if (!cargas.has(row.ca_id)) {
+            cargas.set(row.ca_id, {
+                caId: row.ca_id,
+                status: row.ca_status,
+                dataEntrega: row.ca_data_entrega instanceof Date
+                    ? row.ca_data_entrega.toISOString().slice(0, 10)
+                    : String(row.ca_data_entrega).slice(0, 10),
+                placa: row.pm_placa || null,
+                roteiroNome: (row.ro_descricao || '').trim() || null,
+                vendas: []
+            });
+        }
+        const carga = cargas.get(row.ca_id);
+        // t_enderecos pode ter mais de uma linha por entidade: a mesma
+        // venda viria repetida. Fica a primeira, e as coordenadas das
+        // outras linhas entram como candidatas.
+        const lat = parseFloat(row.ed_latitude ?? row.cl_latitude) || null;
+        const lng = parseFloat(row.ed_longitude ?? row.cl_longitude) || null;
+        const coordenada = lat != null && lng != null ? { lat, lng, origem: 'cadastro' } : null;
+        const existente = carga.vendas.find((v) => v.vdCodigo === row.vd_codigo);
+        if (existente) {
+            if (coordenada) existente.coordenadas.push(coordenada);
+            continue;
+        }
+        carga.vendas.push({
+            vdCodigo: row.vd_codigo,
+            clCodigo: row.cl_codigo,
+            clienteNome: row.en_nome_abreviado || row.en_nome_completo || null,
+            cidade: row.cd_descricao || null,
+            valorTotal: Number(row.vd_valortotal) || 0,
+            cancelada: row.vd_status === 12,
+            coordenadas: coordenada ? [coordenada] : []
+        });
+    }
+    return [...cargas.values()];
+}
+
 module.exports = {
+    listarCargasDespachadasPorPeriodo,
     getCargaByNumero,
     listarCargasAbertas,
     listarCargasEmEntrega,

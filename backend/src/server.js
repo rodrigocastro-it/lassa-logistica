@@ -20,6 +20,8 @@ const paradasRoutes = require('./routes/paradas');
 const dashboardRoutes = require('./routes/dashboard');
 const pointtrackRoutes = require('./routes/pointtrack');
 const planejamentoRoutes = require('./routes/planejamento');
+const rastreioRoutes = require('./routes/rastreio');
+const { iniciarAgendamento: iniciarRastreio } = require('./services/rastreioService');
 
 const app = express();
 app.use(cors());
@@ -31,6 +33,7 @@ app.use('/api/paradas', paradasRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/pointtrack', pointtrackRoutes);
 app.use('/api/planejamento', planejamentoRoutes);
+app.use('/api/rastreio', rastreioRoutes);
 
 app.get('/api/health', (req, res) => res.json({ ok: true }));
 
@@ -45,4 +48,5 @@ app.use((err, req, res, next) => {
 const port = process.env.PORT || 8788;
 app.listen(port, () => {
     console.log(`🚚 Lassa Logística API rodando na porta ${port}`);
+    iniciarRastreio();
 });

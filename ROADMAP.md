@@ -622,3 +622,43 @@ definido:
 
 Testado: build do frontend limpo; lógica de reclassificação do cliente
 novo validada com cenários sintéticos no painel comercial.
+
+## Rastreio automático pelo GPS, sem depender do motorista (2026-12-23)
+
+Dor relatada pelo Rodrigo: o motorista não adere ao app, então chegada,
+saída e "não entregue" quase nunca são marcados, e a torre fica cega. A
+ideia é medir a rota só pelo GPS do caminhão, independente do motorista.
+
+Confirmado rodando a API real da Point Track em 2026-12-23: o endpoint de
+posicionamento com `data_pesquisa` devolve o dia inteiro do veículo
+(~1.750 posições, uma a cada ~50 s, com velocidade e ignição), 26 dos 27
+rastreados têm rastreador ativo, e o histórico vai pelo menos até
+setembro/2026 -- dá pra medir pra trás, não só daqui pra frente.
+
+Implementado (migração `013_rastreio_gps.sql`, serviços
+`rastreioAlgoritmo.js` e `rastreioService.js`, rotas em `/api/rastreio`):
+- Detecta paradas (velocidade até 5 km/h, 3 min ou mais, no mesmo lugar),
+  viagens (saída da cerca da Lassa até a volta; pernoite fora de 6 h ou
+  mais separa a viagem) e km rodados.
+- Cada viagem vai pra carga do mesmo veículo (data até 1 dia antes/depois)
+  cujos clientes mais aparecem nas paradas -- resolve duas cargas no mesmo
+  dia, volta na base no meio do dia e pernoite.
+- Cliente da carga fica `visitado` (parada a até 300 m da coordenada do
+  cadastro ou do GPS conferido em `conferencia_enderecos`), `nao_visitado`
+  ou `sem_coordenada`. Guarda chegada, saída e minutos parados. Paradas da
+  viagem longe de qualquer cliente ficam como `fora_de_cliente` (almoço,
+  posto, ou cadastro errado).
+- Não mexe em `cargas`/`paradas` do app: o que o motorista marcar continua
+  valendo; isto é a medição independente do GPS.
+- Roda sozinho de hora em hora pra ontem e hoje. Histórico:
+  `docker compose exec backend npm run rastreio -- 2026-09-01 2026-12-21`.
+- Leitura: `GET /api/rastreio/cargas?de=&ate=`, `/cargas/:caId`,
+  `/indicadores?de=&ate=` (por semana: % de clientes visitados, tempo
+  médio e mediana por cliente, visitas de 40 min ou mais, horas paradas
+  fora de cliente, km, horário médio de saída, horas de rota),
+  `/clientes?de=&ate=` (onde o caminhão mais perde tempo), `/status`.
+
+**A validar com a Nina antes de virar indicador oficial:** os parâmetros
+(3 min, 300 m, cerca de 400 m da Lassa), olhando algumas rotas que ela
+conhece. O GPS mostra que o caminhão parou no cliente, não que entregou:
+pra entrega/devolução continuam valendo o WiBi e o controle de devoluções.
