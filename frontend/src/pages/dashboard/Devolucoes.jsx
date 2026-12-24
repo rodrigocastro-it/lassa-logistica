@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../services/api';
-import LogoLassa from '../../components/LogoLassa';
 
 function dataIsoDiasAtras(dias) {
     return new Date(Date.now() - dias * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
@@ -39,19 +38,9 @@ export default function Devolucoes() {
     const totalValor = grupos.reduce((acc, g) => acc + (g.valor || 0), 0);
 
     return (
-        <div className="min-h-screen bg-lassa-branco">
-            <header className="bg-white border-b sticky top-0 z-10">
-                <div className="max-w-5xl mx-auto px-6 py-4 flex items-center justify-between flex-wrap gap-3">
-                    <div className="flex items-center gap-3">
-                        <LogoLassa className="h-9" />
-                        <span className="text-gray-300">|</span>
-                        <h1 className="text-lg font-semibold text-gray-700">Devoluções</h1>
-                    </div>
-                    <Link to="/dashboard" className="text-lassa-azul text-sm">← Voltar</Link>
-                </div>
-            </header>
+        <div>
 
-            <main className="max-w-5xl mx-auto px-6 py-6 space-y-4">
+            <main className="max-w-5xl space-y-4">
                 <p className="text-sm text-gray-500">
                     Mesmo controle que a Nina já mantinha na planilha (rota, quantidade, valor, motivo) — agora alimentado
                     pelo que o motorista marca como "não entregue" no app, com reforço aqui no detalhe da rota quando ele esquecer.

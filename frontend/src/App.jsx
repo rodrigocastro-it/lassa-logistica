@@ -15,6 +15,12 @@ import MontarRota from './pages/dashboard/MontarRota';
 import Planejamento from './pages/dashboard/Planejamento';
 import Indicadores from './pages/dashboard/Indicadores';
 import Devolucoes from './pages/dashboard/Devolucoes';
+import LayoutTorre from './components/torre/LayoutTorre';
+import VisaoGeral from './pages/dashboard/VisaoGeral';
+import EntregasGps from './pages/dashboard/EntregasGps';
+import CargaGps from './pages/dashboard/CargaGps';
+import IndicadoresGps from './pages/dashboard/IndicadoresGps';
+import Cadastro from './pages/dashboard/Cadastro';
 
 function RotaPrivada({ children }) {
     const { motorista } = useAuth();
@@ -33,12 +39,19 @@ export default function App() {
                     <Route path="/paradas" element={<RotaPrivada><Paradas /></RotaPrivada>} />
                     <Route path="/mapa" element={<RotaPrivada><Mapa /></RotaPrivada>} />
 
-                    <Route path="/dashboard" element={<DashboardRotas />} />
-                    <Route path="/dashboard/rotas/:id" element={<DashboardRotaDetalhe />} />
-                    <Route path="/dashboard/montar" element={<MontarRota />} />
-                    <Route path="/dashboard/planejamento" element={<Planejamento />} />
-                    <Route path="/dashboard/indicadores" element={<Indicadores />} />
-                    <Route path="/dashboard/devolucoes" element={<Devolucoes />} />
+                    <Route path="/dashboard" element={<LayoutTorre />}>
+                        <Route index element={<VisaoGeral />} />
+                        <Route path="entregas" element={<EntregasGps />} />
+                        <Route path="entregas/:caId" element={<CargaGps />} />
+                        <Route path="rotas" element={<DashboardRotas />} />
+                        <Route path="rotas/:id" element={<DashboardRotaDetalhe />} />
+                        <Route path="montar" element={<MontarRota />} />
+                        <Route path="planejamento" element={<Planejamento />} />
+                        <Route path="indicadores" element={<Indicadores />} />
+                        <Route path="indicadores-gps" element={<IndicadoresGps />} />
+                        <Route path="devolucoes" element={<Devolucoes />} />
+                        <Route path="cadastro" element={<Cadastro />} />
+                    </Route>
 
                     <Route path="*" element={<Navigate to="/login" replace />} />
                 </Routes>

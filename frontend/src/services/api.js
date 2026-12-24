@@ -83,5 +83,14 @@ export const api = {
         if (dataFim) params.set('dataFim', dataFim);
         const query = params.toString() ? `?${params.toString()}` : '';
         return request(`/planejamento/avaliar-rota/${rotaId}${query}`, { auth: false });
-    }
+    },
+    rastreioFrota: () => request('/rastreio/frota-ao-vivo', { auth: false }),
+    rastreioStatus: () => request('/rastreio/status', { auth: false }),
+    rastreioCargas: (de, ate) => request(`/rastreio/cargas?de=${de}&ate=${ate}`, { auth: false }),
+    rastreioCarga: (caId) => request(`/rastreio/cargas/${caId}`, { auth: false }),
+    rastreioTrajeto: (caId) => request(`/rastreio/cargas/${caId}/trajeto`, { auth: false }),
+    rastreioIndicadores: (de, ate) => request(`/rastreio/indicadores?de=${de}&ate=${ate}`, { auth: false }),
+    rastreioClientes: (de, ate, minVisitas = 2) =>
+        request(`/rastreio/clientes?de=${de}&ate=${ate}&min_visitas=${minVisitas}`, { auth: false }),
+    rastreioCadastro: (de, ate) => request(`/rastreio/cadastro?de=${de}&ate=${ate}`, { auth: false })
 };

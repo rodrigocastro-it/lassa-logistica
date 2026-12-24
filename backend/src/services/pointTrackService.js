@@ -22,7 +22,8 @@ const DURACAO_TOKEN_MS = 4 * 60 * 60 * 1000;
 let cache = {
     token: null,
     expiraEm: 0,
-    placaParaRastreadoId: new Map()
+    placaParaRastreadoId: new Map(),
+    rastreadoIdParaPlaca: new Map()
 };
 
 async function login() {
@@ -66,10 +67,14 @@ async function login() {
         placaParaRastreadoId.set(chave, { id: r.id, temRastreadorAtivo });
     }
 
+    const rastreadoIdParaPlaca = new Map();
+    for (const [chave, v] of placaParaRastreadoId) rastreadoIdParaPlaca.set(String(v.id), chave);
+
     cache = {
         token: data.token,
         expiraEm: Date.now() + DURACAO_TOKEN_MS,
-        placaParaRastreadoId
+        placaParaRastreadoId,
+        rastreadoIdParaPlaca
     };
 }
 
@@ -171,4 +176,37 @@ async function obterPosicoesDoDia(placa, data) {
     return dados.posicionamentos || [];
 }
 
-module.exports = { obterPosicaoPorPlaca, obterPosicoesDoDia, variacoesMercosul };
+/**
+ * Última posição de todos os veículos numa consulta só (GET do manual:
+ * "retorna o último posicionamento de cada veículo da empresa"). Chave é a
+ * placa como está na Point Track, sem traço.
+ */
+async function obterPosicoesFrota() {
+    await garantirLogin();
+    const res = await fetch(`${BASE_URL}/RestPosicionamento/getPosicionamentos.json`, {
+        method: 'GET',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cache.token}` }
+    });
+    const data = await res.json();
+    if (data.ret_code !== 200) throw new Error(`Falha ao consultar a frota: ${data.ret_msg}`);
+    const saida = [];
+    for (const item of data.ultimoPosicionamento || []) {
+        const p = item?.UltimosPosicionamento || item?.Posicionamento || item;
+        const placa = cache.rastreadoIdParaPlaca.get(String(p?.rastreado_id));
+        if (!placa) continue;
+        const lat = parseFloat(p.latitude);
+        const lng = parseFloat(p.longitude);
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+        saida.push({
+            placa,
+            latitude: lat,
+            longitude: lng,
+            velocidadeKmh: p.velocidade != null ? parseFloat(p.velocidade) : null,
+            ignicaoLigada: p.ignicao === true || p.ignicao === '1' || p.ignicao === 1,
+            atualizadoEm: p.transmissao_datahora || null
+        });
+    }
+    return saida;
+}
+
+module.exports = { obterPosicaoPorPlaca, obterPosicoesDoDia, obterPosicoesFrota, variacoesMercosul };

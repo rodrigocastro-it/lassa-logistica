@@ -676,3 +676,23 @@ pra entrega/devolução continuam valendo o WiBi e o controle de devoluções.
 - Coordenada repetida em 3+ clientes (centro da cidade) e endereço com
   `ed_error` deixam de valer; placa antiga x Mercosul casa com o Point Track.
 - `GET /api/rastreio/diagnostico` mostra o que ficou de fora e por quê.
+
+## Torre de controle nova (2026-12-24)
+
+Pedido do Rodrigo: layout novo, com menu lateral e mapa do andamento das
+entregas. O app do motorista não mudou e nenhuma tela foi removida.
+
+- Menu lateral fixo (recolhível; no celular abre pelo botão ☰) e barra
+  superior com a hora da última medição do GPS e busca por número de carga.
+- **Visão geral** (`/dashboard`): mapa da frota ao vivo (Point Track,
+  atualiza a cada minuto, cache de 60 s no backend), números do dia e
+  entregas de hoje com barra de progresso.
+- **Entregas (GPS)** (`/dashboard/entregas`): todas as cargas despachadas,
+  com o caminhão que o GPS encontrou (e a placa do WiBi quando diferente).
+- **Detalhe da carga** (`/dashboard/entregas/:caId`): trajeto real no mapa,
+  clientes coloridos, linha do tempo e não visitados.
+- **Indicadores (GPS)** e **Clientes e endereços** (cadastro a corrigir).
+- Telas antigas dentro do mesmo layout: Rotas do app (`/dashboard/rotas`),
+  Planejamento, Montar rota, Programado × real, Devoluções.
+- Backend: `GET /api/rastreio/frota-ao-vivo`, `/cargas/:caId/trajeto`,
+  `/cadastro`.

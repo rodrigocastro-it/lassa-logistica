@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../services/api';
-import LogoLassa from '../../components/LogoLassa';
 
 function dataIsoDiasAtras(dias) {
     return new Date(Date.now() - dias * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
@@ -37,19 +36,9 @@ export default function Indicadores() {
     }, [inicio, fim]);
 
     return (
-        <div className="min-h-screen bg-lassa-branco">
-            <header className="bg-white border-b sticky top-0 z-10">
-                <div className="max-w-6xl mx-auto px-6 py-4 flex items-center justify-between flex-wrap gap-3">
-                    <div className="flex items-center gap-3">
-                        <LogoLassa className="h-9" />
-                        <span className="text-gray-300">|</span>
-                        <h1 className="text-lg font-semibold text-gray-700">Indicadores de Entrega</h1>
-                    </div>
-                    <Link to="/dashboard" className="text-lassa-azul text-sm">← Voltar</Link>
-                </div>
-            </header>
+        <div>
 
-            <main className="max-w-6xl mx-auto px-6 py-6 space-y-4">
+            <main className="max-w-6xl space-y-4">
                 <p className="text-sm text-gray-500">
                     Base pra reunião semanal de acompanhamento (pedido da Zuleika em 2026-11-11): rota, motorista, programado × real de saída/chegada, pedidos, ocorrências e não entregues.
                 </p>

@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../services/api';
-import LogoLassa from '../../components/LogoLassa';
 
 const DIAS = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
 
@@ -156,17 +155,9 @@ export default function Planejamento() {
     const diferencaManual = resultadoMinimo && !isNaN(valorNumerico) ? valorNumerico - resultadoMinimo.minimo : null;
 
     return (
-        <div className="min-h-screen bg-lassa-branco">
-            <header className="bg-white border-b sticky top-0 z-10">
-                <div className="max-w-3xl mx-auto px-6 py-4 flex items-center gap-3">
-                    <LogoLassa className="h-9" />
-                    <span className="text-gray-300">|</span>
-                    <h1 className="text-lg font-semibold text-gray-700">Planejamento de Carga</h1>
-                    <Link to="/dashboard" className="ml-auto text-sm text-lassa-azul">← Acompanhamento de entregas</Link>
-                </div>
-            </header>
+        <div>
 
-            <main className="max-w-3xl mx-auto px-6 py-6 space-y-5">
+            <main className="max-w-3xl space-y-5">
                 <section className="bg-white rounded-xl shadow-sm p-5 space-y-4">
                     <div>
                         <p className="font-semibold text-gray-700 text-lg">Vale a pena mandar essa carga?</p>

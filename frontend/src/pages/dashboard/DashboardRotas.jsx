@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../services/api';
-import LogoLassa from '../../components/LogoLassa';
 
 function corStatus(rota) {
     if (Number(rota.paradas_com_problema) > 0) return 'border-lassa-vermelho';
@@ -22,50 +21,24 @@ export default function DashboardRotas() {
     }, [data]);
 
     return (
-        <div className="min-h-screen bg-lassa-branco">
-            <header className="bg-white border-b sticky top-0 z-10">
-                <div className="max-w-5xl mx-auto px-6 py-4 flex items-center justify-between flex-wrap gap-3">
-                    <div className="flex items-center gap-3">
-                        <LogoLassa className="h-9" />
-                        <span className="text-gray-300">|</span>
-                        <h1 className="text-lg font-semibold text-gray-700">Dashboard de Rotas</h1>
-                    </div>
-                    <div className="flex items-center gap-3">
-                        <input
-                            type="date"
-                            value={data}
-                            onChange={(e) => setData(e.target.value)}
-                            className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-lassa-leve"
-                        />
-                        <Link
-                            to="/dashboard/planejamento"
-                            className="text-lassa-azul hover:underline text-sm font-medium"
-                        >
-                            Planejamento de carga
-                        </Link>
-                        <Link
-                            to="/dashboard/indicadores"
-                            className="text-lassa-azul hover:underline text-sm font-medium"
-                        >
-                            Indicadores
-                        </Link>
-                        <Link
-                            to="/dashboard/devolucoes"
-                            className="text-lassa-azul hover:underline text-sm font-medium"
-                        >
-                            Devoluções
-                        </Link>
-                        <Link
-                            to="/dashboard/montar"
-                            className="bg-lassa-azul hover:bg-lassa-profundo transition-colors text-white rounded-lg px-4 py-2 text-sm font-medium"
-                        >
-                            + Montar rota
-                        </Link>
-                    </div>
-                </div>
-            </header>
+        <div className="space-y-6">
+            <div className="max-w-5xl flex items-center gap-3 flex-wrap">
+                <p className="text-sm text-gray-500 mr-auto">Rotas montadas no sistema e o que o motorista marcou no app.</p>
+                <input
+                    type="date"
+                    value={data}
+                    onChange={(e) => setData(e.target.value)}
+                    className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-lassa-leve"
+                />
+                <Link
+                    to="/dashboard/montar"
+                    className="bg-lassa-azul hover:bg-lassa-profundo transition-colors text-white rounded-lg px-4 py-2 text-sm font-medium"
+                >
+                    + Montar rota
+                </Link>
+            </div>
 
-            <main className="max-w-5xl mx-auto px-6 py-6 space-y-6">
+            <main className="max-w-5xl space-y-6">
                 <section className="bg-white rounded-xl shadow-sm">
                     <div className="px-5 py-3 border-b">
                         <p className="font-semibold text-sm text-gray-700">Cargas em entrega hoje</p>

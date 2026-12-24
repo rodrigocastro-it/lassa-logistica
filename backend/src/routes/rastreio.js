@@ -9,6 +9,9 @@ const { pool } = require('../db/pg');
 const { executar, estado, somarDias } = require('../services/rastreioService');
 const { diaLocal, PARAMETROS } = require('../services/rastreioAlgoritmo');
 const { asyncHandler } = require('../middleware/asyncHandler');
+const { obterPosicoesFrota, obterPosicaoPorPlaca, obterPosicoesDoDia, variacoesMercosul } = require('../services/pointTrackService');
+const { normalizarPosicoes } = require('../services/rastreioAlgoritmo');
+const { origem } = require('../config/origem');
 
 const router = express.Router();
 const DATA = /^\d{4}-\d{2}-\d{2}$/;
@@ -32,7 +35,7 @@ router.get('/cargas', asyncHandler(async (req, res) => {
         `SELECT wibi_ca_id, to_char(data_entrega, 'YYYY-MM-DD') AS data_entrega, placa, placa_gps, outras_placas, roteiro, status_wibi, situacao,
                 saida_base_em, saiu_da_base, retorno_base_em, em_andamento, viagens, km,
                 clientes_total, visitados, nao_visitados, sem_coordenada,
-                minutos_em_clientes, minutos_parado_fora, cargas_na_viagem,
+                minutos_em_clientes, minutos_parado_fora, cargas_na_viagem, observacao,
                 ROUND(EXTRACT(EPOCH FROM (retorno_base_em - saida_base_em)) / 3600.0, 1) AS horas_rota,
                 processado_em
          FROM rastreio_cargas
@@ -53,7 +56,8 @@ router.get('/cargas/:caId', asyncHandler(async (req, res) => {
     if (carga.rows.length === 0) return res.status(404).json({ erro: 'Carga ainda não processada pelo rastreio.' });
     const visitas = await pool.query(
         `SELECT wibi_cl_codigo, cliente_nome, cidade, vd_codigos, valor_total, canceladas, situacao, placa,
-                chegada_em, saida_em, minutos_parado, paradas, distancia_m, compartilhada
+                chegada_em, saida_em, minutos_parado, paradas, distancia_m, compartilhada,
+                latitude, longitude, coordenada_generica
          FROM rastreio_visitas WHERE wibi_ca_id = $1
          ORDER BY chegada_em NULLS LAST, cliente_nome`,
         [caId]
@@ -64,6 +68,42 @@ router.get('/cargas/:caId', asyncHandler(async (req, res) => {
         [caId]
     );
     res.json({ ...carga.rows[0], visitas: visitas.rows, paradas: paradas.rows });
+}));
+
+// Trajeto do GPS da carga (pra desenhar no mapa): posições dos caminhões
+// que fizeram a carga entre a saída e a volta, reduzidas a ~1 a cada 2 min.
+router.get('/cargas/:caId/trajeto', asyncHandler(async (req, res) => {
+    const caId = parseInt(req.params.caId, 10);
+    const r = await pool.query(
+        `SELECT placa_gps, outras_placas, saida_base_em, retorno_base_em, data_entrega,
+                to_char(COALESCE(saida_base_em AT TIME ZONE 'America/Fortaleza', data_entrega), 'YYYY-MM-DD') AS dia_saida,
+                to_char(COALESCE(retorno_base_em AT TIME ZONE 'America/Fortaleza', now() AT TIME ZONE 'America/Fortaleza'), 'YYYY-MM-DD') AS dia_volta
+         FROM rastreio_cargas WHERE wibi_ca_id = $1`,
+        [caId]
+    );
+    const c = r.rows[0];
+    if (!c || !c.placa_gps) return res.json({ trajetos: [] });
+    const placas = [c.placa_gps, ...(c.outras_placas || '').split(',').map((p) => p.trim()).filter(Boolean)];
+    const inicio = c.saida_base_em ? new Date(c.saida_base_em).getTime() - 10 * 60000 : 0;
+    const fim = c.retorno_base_em ? new Date(c.retorno_base_em).getTime() + 10 * 60000 : Date.now();
+    const dias = [];
+    for (let d = c.dia_saida; d <= c.dia_volta && dias.length < 5; d = somarDias(d, 1)) dias.push(d);
+    const trajetos = [];
+    for (const placa of placas) {
+        const pontos = [];
+        for (const dia of dias) {
+            const cru = await obterPosicoesDoDia(placa, dia).catch(() => null);
+            for (const p of normalizarPosicoes(cru || [])) {
+                const t = p.em.getTime();
+                if (t < inicio || t > fim) continue;
+                const ultimo = pontos[pontos.length - 1];
+                if (ultimo && t - ultimo.t < 120000) continue;
+                pontos.push({ t, lat: p.lat, lng: p.lng });
+            }
+        }
+        trajetos.push({ placa, pontos: pontos.map((p) => [p.lat, p.lng]) });
+    }
+    res.json({ trajetos });
 }));
 
 // Indicadores por semana (segunda a domingo) -- base do marco zero.
@@ -247,6 +287,97 @@ router.get('/diagnostico', asyncHandler(async (req, res) => {
         coordenadasPorOrigem: origens.rows,
         amostraNaoVisitadosLonge: amostraLonge.rows
     });
+}));
+
+// Posição ao vivo com cache de 60 s (a tela atualiza sozinha e várias
+// pessoas podem estar com ela aberta). Tenta a consulta da frota inteira;
+// se a Point Track não responder nesse formato, cai pra uma consulta por
+// placa.
+let cacheAoVivo = { em: 0, posPorChave: new Map(), erro: null };
+async function posicoesAoVivo(chaves) {
+    if (Date.now() - cacheAoVivo.em < 60000 && chaves.every((k) => cacheAoVivo.posPorChave.has(k) || cacheAoVivo.erro)) {
+        return cacheAoVivo;
+    }
+    const posPorChave = new Map();
+    let erro = null;
+    try {
+        for (const p of await obterPosicoesFrota()) posPorChave.set(p.placa, p);
+    } catch (err) {
+        erro = err.message;
+    }
+    const faltam = chaves.filter((k) => !posPorChave.has(k) && !variacoesMercosul(k).some((v) => posPorChave.has(v)));
+    for (const k of faltam) {
+        try {
+            const p = await obterPosicaoPorPlaca(k);
+            if (p) posPorChave.set(k, { placa: k, ...p });
+        } catch (err) {
+            if (!/não encontrad|sem rastreador|nao encontrad/i.test(err.message)) erro = erro || err.message;
+        }
+    }
+    if (posPorChave.size > 0) erro = null;
+    cacheAoVivo = { em: Date.now(), posPorChave, erro };
+    return cacheAoVivo;
+}
+
+// Frota ao vivo pra tela inicial da torre: última posição de cada caminhão
+// de entrega (placas que aparecem nas cargas dos últimos 45 dias) e a carga
+// que ele está fazendo hoje/ontem pelo rastreio.
+router.get('/frota-ao-vivo', asyncHandler(async (req, res) => {
+    const hoje = diaLocal(new Date());
+    const frota = await pool.query(
+        `SELECT DISTINCT regexp_replace(upper(p), '[^A-Z0-9]', '', 'g') AS chave, p AS placa
+         FROM (SELECT placa AS p FROM rastreio_cargas WHERE data_entrega >= $1::date - 45
+               UNION SELECT placa_gps FROM rastreio_cargas WHERE data_entrega >= $1::date - 45) x
+         WHERE p IS NOT NULL`,
+        [hoje]
+    );
+    const cargas = await pool.query(
+        `SELECT wibi_ca_id, to_char(data_entrega, 'YYYY-MM-DD') AS data_entrega, placa, placa_gps, outras_placas, roteiro,
+                situacao, saida_base_em, retorno_base_em, em_andamento, clientes_total, visitados, nao_visitados, sem_coordenada
+         FROM rastreio_cargas
+         WHERE data_entrega BETWEEN $1::date - 1 AND $1::date
+         ORDER BY em_andamento DESC, data_entrega DESC, wibi_ca_id DESC`,
+        [hoje]
+    );
+    const chave = (p) => (p || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
+    const { posPorChave, erro } = await posicoesAoVivo(frota.rows.map((f) => f.chave));
+    const veiculos = frota.rows.map((f) => {
+        const pos = posPorChave.get(f.chave) || variacoesMercosul(f.chave).map((k) => posPorChave.get(k)).find(Boolean) || null;
+        const daPlaca = (c) => [c.placa_gps, ...(c.outras_placas || '').split(',')].some((p) => chave(p) === f.chave);
+        const carga = cargas.rows.find((c) => c.situacao === 'ok' && daPlaca(c)) || null;
+        return { placa: f.placa, posicao: pos, carga };
+    });
+    res.json({ origem, atualizadoEm: new Date().toISOString(), erro, veiculos, cargasHoje: cargas.rows });
+}));
+
+// Cadastro a corrigir: clientes que aparecem nas cargas sem coordenada,
+// com coordenada genérica, ou "não visitados" com parada do caminhão a até
+// 1 km (coordenada provavelmente um pouco errada).
+router.get('/cadastro', asyncHandler(async (req, res) => {
+    const p = periodo(req, res, 60);
+    if (!p) return;
+    const r = await pool.query(
+        `SELECT v.wibi_cl_codigo, MAX(v.cliente_nome) AS cliente_nome, MAX(v.cidade) AS cidade,
+                COUNT(*) AS cargas,
+                COUNT(*) FILTER (WHERE v.situacao = 'sem_coordenada' AND NOT v.coordenada_generica) AS sem_coordenada,
+                COUNT(*) FILTER (WHERE v.coordenada_generica) AS coordenada_generica,
+                COUNT(*) FILTER (WHERE v.situacao = 'nao_visitado' AND v.distancia_m <= 1000) AS parada_perto,
+                COUNT(*) FILTER (WHERE v.situacao = 'visitado') AS visitado,
+                MIN(v.distancia_m) FILTER (WHERE v.situacao = 'nao_visitado') AS menor_distancia_m,
+                CASE WHEN COUNT(*) FILTER (WHERE v.coordenada_generica) > 0 THEN 'coordenada genérica'
+                     WHEN COUNT(*) FILTER (WHERE v.situacao = 'sem_coordenada') > 0 THEN 'sem coordenada'
+                     ELSE 'coordenada a conferir' END AS problema
+         FROM rastreio_visitas v JOIN rastreio_cargas c USING (wibi_ca_id)
+         WHERE c.data_entrega BETWEEN $1 AND $2
+         GROUP BY v.wibi_cl_codigo
+         HAVING COUNT(*) FILTER (WHERE v.situacao = 'sem_coordenada') > 0
+             OR (COUNT(*) FILTER (WHERE v.situacao = 'nao_visitado' AND v.distancia_m <= 1000) > 0
+                 AND COUNT(*) FILTER (WHERE v.situacao = 'visitado') = 0)
+         ORDER BY COUNT(*) DESC
+         LIMIT 500`,
+        [p.de, p.ate]
+    );
+    res.json(r.rows);
 }));
 
 router.get('/status', asyncHandler(async (req, res) => {
