@@ -118,6 +118,12 @@ export default function LayoutTorre() {
                     <Icone d={recolhido ? 'M9 5l7 7-7 7' : 'M15 19l-7-7 7-7'} />
                     {!recolhido && 'Recolher'}
                 </button>
+                <p
+                    className="px-4 pb-3 pt-1 text-[10px] leading-snug text-white/35"
+                    title={`Versão ${__VERSAO__} · Desenvolvido por Rodrigo Castro`}
+                >
+                    {recolhido ? `v${__VERSAO__.split('.').slice(0, 2).join('.')}` : <>v{__VERSAO__} · Desenvolvido por Rodrigo Castro</>}
+                </p>
             </aside>
 
             <div className={`${recolhido ? 'lg:pl-16' : 'lg:pl-60'} transition-all`}>
