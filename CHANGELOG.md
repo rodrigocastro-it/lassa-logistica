@@ -8,6 +8,11 @@ lá e registre aqui o que mudou.
 - **Média** (2.1.0): função nova.
 - **Menor** (2.0.1): correção.
 
+## 2.1.1 (24/12/2026)
+
+- Menu lateral sem a barra de rolagem aparente (continua rolando com o
+  mouse ou o dedo) e itens um pouco mais juntos, pra caber em telas menores.
+
 ## 2.1.0 (24/12/2026)
 
 - Nome do motorista no mapa da frota, com a placa menor embaixo. O nome vem,

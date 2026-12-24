@@ -88,7 +88,7 @@ export default function LayoutTorre() {
                         </div>
                     )}
                 </div>
-                <nav className="flex-1 overflow-y-auto py-3 space-y-4">
+                <nav className="flex-1 overflow-y-auto sem-barra py-2 space-y-3">
                     {MENU.map((g) => (
                         <div key={g.grupo}>
                             {!recolhido && <p className="px-4 pb-1 text-[11px] uppercase tracking-wider text-white/40">{g.grupo}</p>}
@@ -99,7 +99,7 @@ export default function LayoutTorre() {
                                     end={i.fim}
                                     title={i.rotulo}
                                     className={({ isActive }) =>
-                                        `mx-2 my-0.5 flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors ${
+                                        `mx-2 my-0.5 flex items-center gap-3 rounded-lg px-3 py-1.5 text-sm transition-colors ${
                                             isActive ? 'bg-white/15 text-white font-medium' : 'text-white/75 hover:bg-white/10 hover:text-white'
                                         }`
                                     }
