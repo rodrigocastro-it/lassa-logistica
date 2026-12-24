@@ -391,3 +391,32 @@ test('carga dividida em dois caminhões: os dois entram, cada cliente com a plac
     assert.equal(r.visitas.find((v) => v.clCodigo === 0).placa, 'PNR4402');
     assert.equal(r.visitas.find((v) => v.clCodigo === 3).placa, 'PNU7892');
 });
+
+test('caminhão fazendo a própria carga e passando perto de 2 clientes de outra não vira caminhão extra', () => {
+    const { analisarTrajeto, cruzarFrota } = require('../src/services/rastreioAlgoritmo');
+    const x = [ponto(30, 0), ponto(31, 2), ponto(32, 4), ponto(33, 0)];
+    const y = [ponto(30, 0.1), ponto(31, 2.1), ponto(-20, 0)]; // 2 vizinhos dos clientes de X
+    const rota = (destinos) => {
+        const trechos = [{ parado: true, minutos: 10 }];
+        for (const d of destinos) trechos.push({ para: d, minutos: 30 }, { parado: true, minutos: 15 });
+        trechos.push({ para: ORIGEM, minutos: 40 }, { parado: true, minutos: 10 });
+        return gerarTrajeto('2026-12-22T06:00:00', trechos);
+    };
+    const veiculos = [
+        { placa: 'PNR4402', ...analisarTrajeto(rota([x[2], x[3]]), ORIGEM) },
+        { placa: 'PNU7892', ...analisarTrajeto(rota(y), ORIGEM) }
+    ];
+    const vendas = (pts, base) => pts.map((p, i) => ({ vdCodigo: base + i, clCodigo: base + i, clienteNome: `C${base + i}`, coordenadas: [p] }));
+    const { resultados } = cruzarFrota({
+        veiculos,
+        cargas: [
+            { caId: 1, dataEntrega: '2026-12-22', placa: 'ORW2321', vendas: vendas(x, 10) },
+            { caId: 2, dataEntrega: '2026-12-22', placa: 'PNU7892', vendas: vendas(y, 20) }
+        ],
+        origem: ORIGEM
+    });
+    const r1 = resultados.find((r) => r.caId === 1);
+    assert.equal(r1.placaGps, 'PNR4402');
+    assert.deepEqual(r1.outrasPlacas, []);
+    assert.equal(r1.visitados, 2);
+});

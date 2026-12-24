@@ -329,13 +329,14 @@ function clientesNaViagem(viagem, clientes, parametros = PARAMETROS) {
  * a viagem dela. Ganha o caminhão que visitou mais clientes distintos da
  * carga; empate fica com a placa do WiBi, depois com a data mais próxima.
  */
-function escolherViagens(carga, clientes, veiculos, parametros = PARAMETROS) {
+function escolherViagens(carga, clientes, veiculos, parametros = PARAMETROS, ignorar = null) {
     const chaveWibi = chavePlaca(carga.placa);
     let melhor = null;
     for (const veiculo of veiculos) {
         let escolhidas = [];
         let menorDistancia = Infinity;
         veiculo.viagens.forEach((v) => {
+            if (ignorar && ignorar.has(v)) return;
             const diferenca = diasEntre(diaLocal(v.inicio), carga.dataEntrega);
             if (diferenca < -parametros.diasAntes || diferenca > parametros.diasDepois) return;
             const achados = clientesNaViagem(v, clientes, parametros);
@@ -534,13 +535,29 @@ function cruzarFrota({ veiculos, cargas, origem, parametros = PARAMETROS }) {
     // os clientes que ficaram de fora são procurados nos outros caminhões:
     // visto nos dados reais em 2026-12-24 que a mesma carga do WiBi às
     // vezes sai em dois ou mais caminhões. Caminhão extra só entra se
-    // visitou pelo menos `minClientesCaminhaoExtra` clientes que faltavam
-    // (um caminhão que só passou perto de um cliente na cidade não conta).
+    // visitou pelo menos `minClientesCaminhaoExtra` clientes que faltavam,
+    // e numa viagem que não é a viagem principal de outra carga: caminhão
+    // fazendo a própria carga na mesma cidade e parando perto de dois
+    // clientes não é divisão de carga (carga 28611, conferido com a Nina
+    // em 2026-12-24: foi só a PNR4402, a PNU7892 estava em outra carga).
     const escolha = new Map();
+    const principal = new Map(); // caId -> escolha do caminhão principal
     for (const carga of cargas) {
-        const clientes = clientesPorCarga.get(carga.caId);
-        const m = escolherViagens(carga, clientes, veiculos, parametros);
+        const m = escolherViagens(carga, clientesPorCarga.get(carga.caId), veiculos, parametros);
+        if (m) principal.set(carga.caId, m);
+    }
+    const principaisDe = new Map(); // viagem -> Set(caId) em que ela é a principal
+    for (const [caId, m] of principal) {
+        for (const e of m.escolhidas) {
+            if (!principaisDe.has(e.viagem)) principaisDe.set(e.viagem, new Set());
+            principaisDe.get(e.viagem).add(caId);
+        }
+    }
+    for (const carga of cargas) {
+        const m = principal.get(carga.caId);
         if (!m) continue;
+        const clientes = clientesPorCarga.get(carga.caId);
+        const deOutraCarga = new Set([...principaisDe].filter(([, ids]) => !ids.has(carga.caId)).map(([v]) => v));
         const escolhidas = [...m.escolhidas];
         const placas = [m.veiculo.placa];
         const atendidos = new Set(m.escolhidas.flatMap((e) => [...e.achados]));
@@ -548,7 +565,7 @@ function cruzarFrota({ veiculos, cargas, origem, parametros = PARAMETROS }) {
             const faltam = clientes.filter((c) => c.coordenadas.length > 0 && !atendidos.has(c.clCodigo));
             if (faltam.length < parametros.minClientesCaminhaoExtra) break;
             const outros = veiculos.filter((v) => !placas.includes(v.placa));
-            const m2 = escolherViagens({ ...carga, placa: null }, faltam, outros, parametros);
+            const m2 = escolherViagens({ ...carga, placa: null }, faltam, outros, parametros, deOutraCarga);
             if (!m2 || m2.casados < parametros.minClientesCaminhaoExtra) break;
             escolhidas.push(...m2.escolhidas);
             placas.push(m2.veiculo.placa);

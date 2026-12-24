@@ -8,6 +8,13 @@ lá e registre aqui o que mudou.
 - **Média** (2.1.0): função nova.
 - **Menor** (2.0.1): correção.
 
+## 2.0.2 (24/12/2026)
+
+- Rastreio: um caminhão só entra como extra numa carga se a viagem dele não
+  for a viagem principal de outra carga. Antes, caminhão fazendo a própria
+  carga na mesma cidade e parando perto de dois clientes aparecia como se
+  tivesse levado parte da carga (carga 28611, conferido com a Nina).
+
 ## 2.0.1 (24/12/2026)
 
 - Placas dos caminhões extras da carga com traço (PNU-7892), como as demais.
