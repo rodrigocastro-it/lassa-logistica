@@ -454,6 +454,11 @@ function resultadoDaCarga(carga, viagensDaCarga, parametros = PARAMETROS, parada
     // Marca as paradas que serviram a mais de um cliente.
     const contagem = new Map();
     for (const v of visitas) for (const pa of v.paradasRef || []) contagem.set(pa, (contagem.get(pa) || 0) + 1);
+    // Tempo em clientes da carga conta cada parada uma vez só: dois
+    // clientes vizinhos atendidos na mesma parada não dobram o tempo
+    // (carga 28611 em 2026-12-24 somava mais minutos em clientes do que o
+    // tempo de rota).
+    const minutosEmClientes = [...contagem.keys()].reduce((s, pa) => s + pa.minutos, 0);
     for (const v of visitas) {
         v.compartilhada = (v.paradasRef || []).some((pa) => contagem.get(pa) > 1);
         delete v.paradasRef;
@@ -486,7 +491,7 @@ function resultadoDaCarga(carga, viagensDaCarga, parametros = PARAMETROS, parada
         visitados: contar('visitado'),
         naoVisitados: contar('nao_visitado'),
         semCoordenada: contar('sem_coordenada'),
-        minutosEmClientes: Math.round(visitas.reduce((s, v) => s + v.minutosParado, 0) * 10) / 10,
+        minutosEmClientes: Math.round(minutosEmClientes * 10) / 10,
         minutosParadoForaDeCliente: Math.round(minutosFora * 10) / 10,
         visitas,
         paradasForaDeCliente: foraDeCliente

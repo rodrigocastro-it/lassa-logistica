@@ -8,6 +8,13 @@ lá e registre aqui o que mudou.
 - **Média** (2.1.0): função nova.
 - **Menor** (2.0.1): correção.
 
+## 2.0.3 (24/12/2026)
+
+- Rastreio: tempo em clientes da carga conta cada parada uma vez. Dois
+  clientes vizinhos atendidos na mesma parada somavam o tempo em dobro
+  (carga 28611 tinha mais minutos em clientes do que tempo de rota). O
+  tempo de cada cliente continua igual.
+
 ## 2.0.2 (24/12/2026)
 
 - Rastreio: um caminhão só entra como extra numa carga se a viagem dele não

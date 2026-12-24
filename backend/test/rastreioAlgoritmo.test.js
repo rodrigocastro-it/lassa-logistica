@@ -420,3 +420,23 @@ test('caminhão fazendo a própria carga e passando perto de 2 clientes de outra
     assert.deepEqual(r1.outrasPlacas, []);
     assert.equal(r1.visitados, 2);
 });
+
+test('dois clientes na mesma parada: tempo em clientes da carga conta a parada uma vez', () => {
+    const { analisarTrajeto, cruzarFrota } = require('../src/services/rastreioAlgoritmo');
+    const a = ponto(30, 0);
+    const vizinho = { lat: a.lat + 0.0005, lng: a.lng };
+    const cru = gerarTrajeto('2026-12-22T06:00:00', [
+        { parado: true, minutos: 10 }, { para: a, minutos: 30 }, { parado: true, minutos: 40 },
+        { para: ORIGEM, minutos: 30 }, { parado: true, minutos: 10 }
+    ]);
+    const { resultados: [r] } = cruzarFrota({
+        veiculos: [{ placa: 'PNR4402', ...analisarTrajeto(cru, ORIGEM) }],
+        cargas: [{ caId: 1, dataEntrega: '2026-12-22', placa: 'PNR4402', vendas: [
+            { vdCodigo: 1, clCodigo: 1, clienteNome: 'A', coordenadas: [a] },
+            { vdCodigo: 2, clCodigo: 2, clienteNome: 'B', coordenadas: [vizinho] }
+        ] }],
+        origem: ORIGEM
+    });
+    assert.equal(r.visitados, 2);
+    assert.ok(r.minutosEmClientes >= 38 && r.minutosEmClientes <= 42, `minutos ${r.minutosEmClientes}`);
+});
