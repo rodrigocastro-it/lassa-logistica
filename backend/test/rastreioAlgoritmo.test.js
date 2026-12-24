@@ -365,3 +365,29 @@ test('placa errada no WiBi: a carga fica com o caminhão que de fato passou nos 
     assert.equal(c2.placaGps, 'PNR4402');
     assert.equal(c2.visitados, 1);
 });
+
+test('carga dividida em dois caminhões: os dois entram, cada cliente com a placa de quem passou', () => {
+    const { analisarTrajeto, cruzarFrota } = require('../src/services/rastreioAlgoritmo');
+    const pts = [ponto(30, 0), ponto(31, 2), ponto(-30, 0), ponto(-31, -2), ponto(-32, 0)];
+    const rota = (destinos) => {
+        const trechos = [{ parado: true, minutos: 10 }];
+        for (const d of destinos) trechos.push({ para: d, minutos: 30 }, { parado: true, minutos: 15 });
+        trechos.push({ para: ORIGEM, minutos: 40 }, { parado: true, minutos: 10 });
+        return gerarTrajeto('2026-12-22T06:00:00', trechos);
+    };
+    const veiculos = [
+        { placa: 'PNR4402', ...analisarTrajeto(rota([pts[0], pts[1]]), ORIGEM) },
+        { placa: 'PNU7892', ...analisarTrajeto(rota([pts[2], pts[3], pts[4]]), ORIGEM) }
+    ];
+    const vendas = pts.map((p, i) => ({ vdCodigo: i, clCodigo: i, clienteNome: `C${i}`, coordenadas: [p] }));
+    const { resultados: [r] } = cruzarFrota({
+        veiculos,
+        cargas: [{ caId: 1, dataEntrega: '2026-12-22', placa: 'PNR4402', vendas }],
+        origem: ORIGEM
+    });
+    assert.equal(r.visitados, 5);
+    assert.equal(r.placaGps, 'PNU7892'); // visitou mais clientes
+    assert.deepEqual(r.outrasPlacas, ['PNR4402']);
+    assert.equal(r.visitas.find((v) => v.clCodigo === 0).placa, 'PNR4402');
+    assert.equal(r.visitas.find((v) => v.clCodigo === 3).placa, 'PNU7892');
+});

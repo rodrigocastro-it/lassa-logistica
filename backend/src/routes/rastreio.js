@@ -29,7 +29,7 @@ router.get('/cargas', asyncHandler(async (req, res) => {
     const p = periodo(req, res);
     if (!p) return;
     const r = await pool.query(
-        `SELECT wibi_ca_id, to_char(data_entrega, 'YYYY-MM-DD') AS data_entrega, placa, placa_gps, roteiro, status_wibi, situacao,
+        `SELECT wibi_ca_id, to_char(data_entrega, 'YYYY-MM-DD') AS data_entrega, placa, placa_gps, outras_placas, roteiro, status_wibi, situacao,
                 saida_base_em, saiu_da_base, retorno_base_em, em_andamento, viagens, km,
                 clientes_total, visitados, nao_visitados, sem_coordenada,
                 minutos_em_clientes, minutos_parado_fora, cargas_na_viagem,
@@ -52,7 +52,7 @@ router.get('/cargas/:caId', asyncHandler(async (req, res) => {
     );
     if (carga.rows.length === 0) return res.status(404).json({ erro: 'Carga ainda não processada pelo rastreio.' });
     const visitas = await pool.query(
-        `SELECT wibi_cl_codigo, cliente_nome, cidade, vd_codigos, valor_total, canceladas, situacao,
+        `SELECT wibi_cl_codigo, cliente_nome, cidade, vd_codigos, valor_total, canceladas, situacao, placa,
                 chegada_em, saida_em, minutos_parado, paradas, distancia_m, compartilhada
          FROM rastreio_visitas WHERE wibi_ca_id = $1
          ORDER BY chegada_em NULLS LAST, cliente_nome`,
@@ -169,6 +169,7 @@ router.get('/diagnostico', asyncHandler(async (req, res) => {
                 COUNT(*) FILTER (WHERE situacao = 'sem_placa') AS sem_placa,
                 COUNT(*) FILTER (WHERE placa_gps IS NOT NULL AND regexp_replace(upper(placa_gps), '[^A-Z0-9]', '', 'g')
                                  <> regexp_replace(upper(COALESCE(placa, '')), '[^A-Z0-9]', '', 'g')) AS feita_por_outro_caminhao,
+                COUNT(*) FILTER (WHERE outras_placas IS NOT NULL) AS em_mais_de_um_caminhao,
                 ROUND(AVG(clientes_total), 1) AS clientes_por_carga
          FROM rastreio_cargas WHERE data_entrega BETWEEN $1 AND $2
          GROUP BY 1 ORDER BY cargas DESC`,

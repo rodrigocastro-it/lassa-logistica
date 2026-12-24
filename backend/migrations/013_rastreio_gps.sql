@@ -107,3 +107,8 @@ CREATE INDEX IF NOT EXISTS idx_rastreio_paradas_inicio ON rastreio_paradas(inici
 -- Caminhão que de fato fez a carga, pelo GPS (a placa do WiBi muitas
 -- vezes não é a do caminhão que entregou).
 ALTER TABLE rastreio_cargas ADD COLUMN IF NOT EXISTS placa_gps VARCHAR(10);
+
+-- A mesma carga do WiBi às vezes sai em mais de um caminhão: os outros
+-- ficam aqui, e cada cliente visitado guarda a placa de quem passou nele.
+ALTER TABLE rastreio_cargas ADD COLUMN IF NOT EXISTS outras_placas TEXT;
+ALTER TABLE rastreio_visitas ADD COLUMN IF NOT EXISTS placa VARCHAR(10);

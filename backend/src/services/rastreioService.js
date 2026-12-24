@@ -59,14 +59,15 @@ async function gravarResultado(client, carga, r, situacao) {
             (wibi_ca_id, data_entrega, placa, roteiro, status_wibi, situacao,
              saida_base_em, saiu_da_base, retorno_base_em, em_andamento, viagens, km,
              clientes_total, visitados, nao_visitados, sem_coordenada,
-             minutos_em_clientes, minutos_parado_fora, cargas_na_viagem, observacao, placa_gps)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
+             minutos_em_clientes, minutos_parado_fora, cargas_na_viagem, observacao, placa_gps, outras_placas)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
         [
             carga.caId, carga.dataEntrega, carga.placa, carga.roteiroNome, carga.status,
             situacao,
             r.saidaBase, r.saiuDaBase, r.retornoBase, r.emAndamento, r.viagens, r.km,
             r.clientesTotal, r.visitados, r.naoVisitados, r.semCoordenada,
-            r.minutosEmClientes, r.minutosParadoForaDeCliente, r.cargasNaViagem, r.observacao || null, r.placaGps
+            r.minutosEmClientes, r.minutosParadoForaDeCliente, r.cargasNaViagem, r.observacao || null, r.placaGps,
+            (r.outrasPlacas || []).join(', ') || null
         ]
     );
     for (const v of r.visitas) {
@@ -74,14 +75,15 @@ async function gravarResultado(client, carga, r, situacao) {
             `INSERT INTO rastreio_visitas
                 (wibi_ca_id, wibi_cl_codigo, cliente_nome, cidade, vd_codigos, valor_total, canceladas,
                  situacao, chegada_em, saida_em, minutos_parado, paradas, distancia_m, compartilhada, coordenada_generica,
-                 latitude, longitude, coord_origem)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+                 latitude, longitude, coord_origem, placa)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
             [
                 carga.caId, v.clCodigo, v.clienteNome, v.cidade, v.vdCodigos, v.valorTotal, v.canceladas,
                 v.situacao, v.chegada, v.saida, v.minutosParado, v.paradas, v.distanciaM, v.compartilhada, v.coordenadaGenerica,
                 v.coordenada ? v.coordenada.lat.toFixed(7) : null,
                 v.coordenada ? v.coordenada.lng.toFixed(7) : null,
-                v.coordenada ? v.coordenada.origem || null : null
+                v.coordenada ? v.coordenada.origem || null : null,
+                v.placa || null
             ]
         );
     }

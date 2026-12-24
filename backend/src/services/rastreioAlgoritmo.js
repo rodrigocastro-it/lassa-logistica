@@ -48,6 +48,9 @@ const PARAMETROS = {
     // da cidade, geocodificação falhou) e não serve pra dizer se o caminhão
     // passou no cliente.
     clientesCoordenadaGenerica: num(process.env.RASTREIO_CLIENTES_COORD_GENERICA, 3),
+    // Mínimo de clientes que faltavam que outro caminhão precisa ter
+    // visitado pra entrar na carga como caminhão extra.
+    minClientesCaminhaoExtra: num(process.env.RASTREIO_MIN_CLIENTES_CAMINHAO_EXTRA, 2),
     // Viagem mais curta que isso (min) é manobra/saída rápida, ignorada.
     minutosMinViagem: num(process.env.RASTREIO_MINUTOS_MIN_VIAGEM, 15),
     // Salto entre duas posições acima dessa velocidade média (km/h) é erro
@@ -435,6 +438,7 @@ function resultadoDaCarga(carga, viagensDaCarga, parametros = PARAMETROS, parada
         return {
             ...c,
             situacao: 'visitado',
+            placa: perto[0].pa.placa || null,
             coordenada: coordenadaUsada(c, perto.map((x) => x.pa)),
             chegada: perto.reduce((m, x) => (x.pa.inicio < m ? x.pa.inicio : m), perto[0].pa.inicio),
             saida: perto.reduce((m, x) => (x.pa.fim > m ? x.pa.fim : m), perto[0].pa.fim),
@@ -524,14 +528,36 @@ function cruzarFrota({ veiculos, cargas, origem, parametros = PARAMETROS }) {
         }
     }
 
+    for (const veiculo of veiculos) for (const pa of veiculo.paradas) pa.placa = veiculo.placa;
+
+    // Caminhão principal = o que mais visitou clientes da carga. Depois,
+    // os clientes que ficaram de fora são procurados nos outros caminhões:
+    // visto nos dados reais em 2026-12-24 que a mesma carga do WiBi às
+    // vezes sai em dois ou mais caminhões. Caminhão extra só entra se
+    // visitou pelo menos `minClientesCaminhaoExtra` clientes que faltavam
+    // (um caminhão que só passou perto de um cliente na cidade não conta).
     const escolha = new Map();
     for (const carga of cargas) {
-        const m = escolherViagens(carga, clientesPorCarga.get(carga.caId), veiculos, parametros);
+        const clientes = clientesPorCarga.get(carga.caId);
+        const m = escolherViagens(carga, clientes, veiculos, parametros);
         if (!m) continue;
-        escolha.set(carga.caId, { placa: m.veiculo.placa, viagens: m.escolhidas.map((e) => e.viagem) });
-        for (const e of m.escolhidas) {
-            e.viagem.caIds.push(carga.caId);
-            e.viagem.casadosPorCarga.set(carga.caId, e.achados.size);
+        const escolhidas = [...m.escolhidas];
+        const placas = [m.veiculo.placa];
+        const atendidos = new Set(m.escolhidas.flatMap((e) => [...e.achados]));
+        for (let extra = 0; extra < 3; extra++) {
+            const faltam = clientes.filter((c) => c.coordenadas.length > 0 && !atendidos.has(c.clCodigo));
+            if (faltam.length < parametros.minClientesCaminhaoExtra) break;
+            const outros = veiculos.filter((v) => !placas.includes(v.placa));
+            const m2 = escolherViagens({ ...carga, placa: null }, faltam, outros, parametros);
+            if (!m2 || m2.casados < parametros.minClientesCaminhaoExtra) break;
+            escolhidas.push(...m2.escolhidas);
+            placas.push(m2.veiculo.placa);
+            m2.escolhidas.forEach((e) => e.achados.forEach((cl) => atendidos.add(cl)));
+        }
+        escolha.set(carga.caId, { placa: m.veiculo.placa, placas, viagens: escolhidas.map((e) => e.viagem) });
+        for (const e of escolhidas) {
+            if (!e.viagem.caIds.includes(carga.caId)) e.viagem.caIds.push(carga.caId);
+            e.viagem.casadosPorCarga.set(carga.caId, (e.viagem.casadosPorCarga.get(carga.caId) || 0) + e.achados.size);
         }
     }
 
@@ -558,6 +584,7 @@ function cruzarFrota({ veiculos, cargas, origem, parametros = PARAMETROS }) {
         const e = escolha.get(carga.caId);
         const r = resultadoDaCarga(carga, e ? e.viagens : [], parametros, paradasEmCliente);
         r.placaGps = e ? e.placa : null;
+        r.outrasPlacas = e ? e.placas.slice(1) : [];
         r.placaDivergente = !!(e && chavePlaca(e.placa) !== chavePlaca(carga.placa));
         if (r.viagens === 0) {
             const doWibi = porPlaca.get(chavePlaca(carga.placa));
