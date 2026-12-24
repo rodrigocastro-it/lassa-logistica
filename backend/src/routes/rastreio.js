@@ -29,7 +29,7 @@ router.get('/cargas', asyncHandler(async (req, res) => {
     const p = periodo(req, res);
     if (!p) return;
     const r = await pool.query(
-        `SELECT wibi_ca_id, to_char(data_entrega, 'YYYY-MM-DD') AS data_entrega, placa, roteiro, status_wibi, situacao,
+        `SELECT wibi_ca_id, to_char(data_entrega, 'YYYY-MM-DD') AS data_entrega, placa, placa_gps, roteiro, status_wibi, situacao,
                 saida_base_em, saiu_da_base, retorno_base_em, em_andamento, viagens, km,
                 clientes_total, visitados, nao_visitados, sem_coordenada,
                 minutos_em_clientes, minutos_parado_fora, cargas_na_viagem,
@@ -167,6 +167,8 @@ router.get('/diagnostico', asyncHandler(async (req, res) => {
                 COUNT(*) FILTER (WHERE situacao = 'sem_viagem') AS sem_viagem,
                 COUNT(*) FILTER (WHERE situacao = 'sem_rastreador') AS sem_rastreador,
                 COUNT(*) FILTER (WHERE situacao = 'sem_placa') AS sem_placa,
+                COUNT(*) FILTER (WHERE placa_gps IS NOT NULL AND regexp_replace(upper(placa_gps), '[^A-Z0-9]', '', 'g')
+                                 <> regexp_replace(upper(COALESCE(placa, '')), '[^A-Z0-9]', '', 'g')) AS feita_por_outro_caminhao,
                 ROUND(AVG(clientes_total), 1) AS clientes_por_carga
          FROM rastreio_cargas WHERE data_entrega BETWEEN $1 AND $2
          GROUP BY 1 ORDER BY cargas DESC`,

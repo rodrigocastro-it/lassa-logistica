@@ -294,55 +294,69 @@ function contarClientesNaViagem(viagem, clientes, parametros = PARAMETROS) {
 const diaLocal = (data) => new Date(data.getTime() - 3 * 3600000).toISOString().slice(0, 10);
 const diasEntre = (a, b) => Math.round((new Date(`${a}T00:00:00Z`) - new Date(`${b}T00:00:00Z`)) / 86400000);
 
-/**
- * Liga cargas e viagens do mesmo veículo. Cada carga fica com as viagens
- * em que algum cliente dela foi visitado, dentro da janela de diasAntes /
- * diasDepois da data de entrega -- e, dessas, só as de data mais próxima
- * (no empate, a viagem depois da data ganha da de antes). Assim o cliente
- * que recebe toda semana (Assaí) não puxa a viagem de outro dia, e a carga
- * que ficou aberta e saiu dias depois ainda acha a viagem dela.
- *
- * Uma viagem pode atender várias cargas: visto nos dados reais em
- * 2026-12-23, os caminhões de atacarejo (Assaí, Mix Mateus, Frangolândia)
- * levam numa viagem só cargas separadas no WiBi, e carga que sobrou de um
- * dia sai junto com a do dia seguinte. E uma carga pode ter mais de uma
- * viagem (voltou na base no meio do dia e saiu de novo).
- * `caId` é a carga principal da viagem (mais clientes visitados), usada
- * pra marcar as paradas; `caIds` são todas.
- */
-function atribuirViagens(viagens, cargas, parametros = PARAMETROS) {
-    const clientesPorCarga = new Map(cargas.map((c) => [c.caId, clientesDaCarga(c.vendas)]));
-    const diasViagem = viagens.map((v) => diaLocal(v.inicio));
-    const porViagem = viagens.map(() => []);
+const chavePlaca = (placa) => (placa || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
 
-    for (const carga of cargas) {
-        let melhores = [];
-        let melhorDistancia = Infinity;
-        viagens.forEach((v, i) => {
-            const diferenca = diasEntre(diasViagem[i], carga.dataEntrega);
+/** Clientes (clCodigo) da lista que têm alguma parada da viagem por perto. */
+function clientesNaViagem(viagem, clientes, parametros = PARAMETROS) {
+    const achados = new Set();
+    const caixa = viagem.caixa;
+    const folga = 0.005; // ~500 m
+    for (const c of clientes) {
+        if (c.coordenadas.length === 0) continue;
+        if (caixa && !c.coordenadas.some((k) => k.lat >= caixa.minLat - folga && k.lat <= caixa.maxLat + folga
+            && k.lng >= caixa.minLng - folga && k.lng <= caixa.maxLng + folga)) continue;
+        if (viagem.paradas.some((pa) => distanciaClienteM(pa, c) <= parametros.raioClienteM)) achados.add(c.clCodigo);
+    }
+    return achados;
+}
+
+/**
+ * Descobre qual caminhão fez a carga e em quais viagens. Não confia na
+ * placa do WiBi: confirmado nos dados reais em 2026-12-23 que ela muitas
+ * vezes não é o caminhão que entregou (581 clientes de cargas da PNR4402
+ * tiveram parada da PNU7892 por perto, e não da PNR4402). Só concorrem os
+ * caminhões que aparecem como veículo de carga no WiBi (frota de entrega),
+ * pra carro de vendedor visitando cliente não passar por entrega.
+ *
+ * Em cada caminhão, valem as viagens dentro da janela de diasAntes /
+ * diasDepois da data de entrega em que algum cliente da carga foi
+ * visitado, e dessas só as de data mais próxima (no empate, depois da
+ * data ganha de antes) -- cliente que recebe toda semana (Assaí) não puxa
+ * a viagem de outro dia, e carga que ficou aberta e saiu depois ainda acha
+ * a viagem dela. Ganha o caminhão que visitou mais clientes distintos da
+ * carga; empate fica com a placa do WiBi, depois com a data mais próxima.
+ */
+function escolherViagens(carga, clientes, veiculos, parametros = PARAMETROS) {
+    const chaveWibi = chavePlaca(carga.placa);
+    let melhor = null;
+    for (const veiculo of veiculos) {
+        let escolhidas = [];
+        let menorDistancia = Infinity;
+        veiculo.viagens.forEach((v) => {
+            const diferenca = diasEntre(diaLocal(v.inicio), carga.dataEntrega);
             if (diferenca < -parametros.diasAntes || diferenca > parametros.diasDepois) return;
-            const casados = contarClientesNaViagem(v, clientesPorCarga.get(carga.caId), parametros);
-            if (casados === 0) return;
+            const achados = clientesNaViagem(v, clientes, parametros);
+            if (achados.size === 0) return;
             const distancia = diferenca < 0 ? -diferenca + 0.5 : diferenca;
-            if (distancia < melhorDistancia) {
-                melhorDistancia = distancia;
-                melhores = [{ i, casados }];
-            } else if (distancia === melhorDistancia) {
-                melhores.push({ i, casados });
+            if (distancia < menorDistancia) {
+                menorDistancia = distancia;
+                escolhidas = [{ viagem: v, achados }];
+            } else if (distancia === menorDistancia) {
+                escolhidas.push({ viagem: v, achados });
             }
         });
-        for (const m of melhores) porViagem[m.i].push({ caId: carga.caId, casados: m.casados });
+        if (escolhidas.length === 0) continue;
+        const casados = new Set(escolhidas.flatMap((e) => [...e.achados])).size;
+        const ehWibi = chavePlaca(veiculo.placa) === chaveWibi;
+        const candidato = { veiculo, escolhidas, casados, distancia: menorDistancia, ehWibi };
+        if (!melhor
+            || casados > melhor.casados
+            || (casados === melhor.casados && ehWibi && !melhor.ehWibi)
+            || (casados === melhor.casados && ehWibi === melhor.ehWibi && menorDistancia < melhor.distancia)) {
+            melhor = candidato;
+        }
     }
-
-    return viagens.map((v, i) => {
-        const lista = porViagem[i].sort((a, b) => b.casados - a.casados || a.caId - b.caId);
-        return {
-            ...v,
-            caId: lista.length ? lista[0].caId : null,
-            caIds: lista.map((x) => x.caId),
-            clientesCasados: lista.reduce((s, x) => s + x.casados, 0)
-        };
-    });
+    return melhor;
 }
 
 /**
@@ -475,19 +489,62 @@ function resultadoDaCarga(carga, viagensDaCarga, parametros = PARAMETROS, parada
 }
 
 /**
- * Processa um veículo inteiro: posições cruas de alguns dias + as cargas
- * dele no período -> viagens, paradas e o resultado de cada carga.
+ * Trajeto de um veículo (posições cruas de alguns dias) -> paradas e
+ * viagens, sem olhar carga nenhuma ainda.
  */
-function processarVeiculo({ posicoesCruas, cargas, origem, parametros = PARAMETROS }) {
+function analisarTrajeto(posicoesCruas, origem, parametros = PARAMETROS) {
     const posicoes = normalizarPosicoes(posicoesCruas);
     const paradas = detectarParadas(posicoes, parametros);
-    const viagens = atribuirViagens(separarViagens(posicoes, paradas, origem, parametros), cargas, parametros);
-    const naBase = (pa) => distM(pa, origem) <= parametros.raioBaseM;
+    const viagens = separarViagens(posicoes, paradas, origem, parametros).map((v) => {
+        const caixa = v.paradas.length ? {
+            minLat: Math.min(...v.paradas.map((p) => p.lat)),
+            maxLat: Math.max(...v.paradas.map((p) => p.lat)),
+            minLng: Math.min(...v.paradas.map((p) => p.lng)),
+            maxLng: Math.max(...v.paradas.map((p) => p.lng))
+        } : null;
+        return { ...v, caixa };
+    });
+    return { totalPosicoes: posicoes.length, paradas, viagens };
+}
+
+/**
+ * Cruza as cargas com o trajeto de toda a frota: cada carga fica com o
+ * caminhão e as viagens que de fato passaram nos clientes dela (ver
+ * escolherViagens), e o resultado de cada carga sai daí. Uma viagem pode
+ * atender várias cargas (caminhão de atacarejo leva cargas separadas no
+ * WiBi numa viagem só; carga que sobrou sai junto com a do dia seguinte).
+ */
+function cruzarFrota({ veiculos, cargas, origem, parametros = PARAMETROS }) {
+    const clientesPorCarga = new Map(cargas.map((c) => [c.caId, clientesDaCarga(c.vendas)]));
+    for (const veiculo of veiculos) {
+        for (const v of veiculo.viagens) {
+            v.caIds = [];
+            v.casadosPorCarga = new Map();
+            v.placa = veiculo.placa;
+        }
+    }
+
+    const escolha = new Map();
+    for (const carga of cargas) {
+        const m = escolherViagens(carga, clientesPorCarga.get(carga.caId), veiculos, parametros);
+        if (!m) continue;
+        escolha.set(carga.caId, { placa: m.veiculo.placa, viagens: m.escolhidas.map((e) => e.viagem) });
+        for (const e of m.escolhidas) {
+            e.viagem.caIds.push(carga.caId);
+            e.viagem.casadosPorCarga.set(carga.caId, e.achados.size);
+        }
+    }
+
+    const todasViagens = veiculos.flatMap((v) => v.viagens);
+    for (const v of todasViagens) {
+        v.caIds.sort((a, b) => (v.casadosPorCarga.get(b) - v.casadosPorCarga.get(a)) || a - b);
+        v.caId = v.caIds[0] ?? null;
+        v.clientesCasados = [...v.casadosPorCarga.values()].reduce((s, n) => s + n, 0);
+    }
 
     // Paradas que caíram perto de algum cliente de alguma carga da viagem.
-    const clientesPorCarga = new Map(cargas.map((c) => [c.caId, clientesDaCarga(c.vendas)]));
     const paradasEmCliente = new Set();
-    for (const v of viagens) {
+    for (const v of todasViagens) {
         const clientes = v.caIds.flatMap((id) => clientesPorCarga.get(id) || []);
         for (const pa of v.paradas) {
             if (clientes.some((c) => c.coordenadas.length > 0 && distanciaClienteM(pa, c) <= parametros.raioClienteM)) {
@@ -496,42 +553,55 @@ function processarVeiculo({ posicoesCruas, cargas, origem, parametros = PARAMETR
         }
     }
 
+    const porPlaca = new Map(veiculos.map((v) => [chavePlaca(v.placa), v]));
     const resultados = cargas.map((carga) => {
-        const r = resultadoDaCarga(carga, viagens.filter((v) => v.caIds.includes(carga.caId)), parametros, paradasEmCliente);
+        const e = escolha.get(carga.caId);
+        const r = resultadoDaCarga(carga, e ? e.viagens : [], parametros, paradasEmCliente);
+        r.placaGps = e ? e.placa : null;
+        r.placaDivergente = !!(e && chavePlaca(e.placa) !== chavePlaca(carga.placa));
         if (r.viagens === 0) {
-            const naJanela = viagens.filter((v) => {
+            const doWibi = porPlaca.get(chavePlaca(carga.placa));
+            const naJanela = doWibi ? doWibi.viagens.filter((v) => {
                 const d = diasEntre(diaLocal(v.inicio), carga.dataEntrega);
                 return d >= -parametros.diasAntes && d <= parametros.diasDepois;
-            }).length;
+            }).length : 0;
             const comCoordenada = r.clientesTotal - r.semCoordenada;
             r.observacao = comCoordenada === 0
                 ? 'nenhum cliente da carga tem coordenada confiável'
-                : naJanela === 0
-                    ? 'caminhão não saiu da base perto da data da carga (ou sem dados de GPS)'
-                    : `caminhão saiu ${naJanela}x perto da data, mas não parou perto de nenhum cliente da carga`;
+                : !doWibi
+                    ? 'nenhum caminhão rastreado parou perto dos clientes (placa da carga sem rastreador ou sem placa)'
+                    : naJanela === 0
+                        ? 'caminhão da carga não saiu da base perto da data, e nenhum outro parou perto dos clientes'
+                        : `nenhum caminhão parou perto dos clientes da carga (o da carga saiu ${naJanela}x perto da data)`;
         }
         return r;
     });
 
     // Classifica cada parada pra gravar: na base, em cliente, fora de
-    // cliente (dentro de uma viagem de carga) ou sem carga (viagem que não
-    // casou com nenhuma carga: posto, oficina, deslocamento).
-    const cargaDaParada = new Map();
-    for (const v of viagens) for (const pa of v.paradas) cargaDaParada.set(pa, v.caId);
-    for (const pa of paradas) {
-        const caId = cargaDaParada.get(pa) ?? null;
-        pa.caId = caId;
-        if (naBase(pa)) pa.tipo = 'base';
-        else if (caId == null) pa.tipo = 'sem_carga';
-        else pa.tipo = paradasEmCliente.has(pa) ? 'cliente' : 'fora_de_cliente';
+    // cliente (dentro de uma viagem de carga) ou sem carga (posto, oficina,
+    // deslocamento).
+    const naBase = (pa) => distM(pa, origem) <= parametros.raioBaseM;
+    for (const veiculo of veiculos) {
+        const cargaDaParada = new Map();
+        for (const v of veiculo.viagens) for (const pa of v.paradas) cargaDaParada.set(pa, v.caId);
+        for (const pa of veiculo.paradas) {
+            const caId = cargaDaParada.get(pa) ?? null;
+            pa.caId = caId;
+            if (naBase(pa)) pa.tipo = 'base';
+            else if (caId == null) pa.tipo = 'sem_carga';
+            else pa.tipo = paradasEmCliente.has(pa) ? 'cliente' : 'fora_de_cliente';
+        }
     }
 
-    return {
-        totalPosicoes: posicoes.length,
-        paradas,
-        viagens,
-        resultados
-    };
+    return { resultados, veiculos };
+}
+
+/** Atalho pra um veículo só (usado nos testes). */
+function processarVeiculo({ posicoesCruas, cargas, origem, parametros = PARAMETROS, placa }) {
+    const t = analisarTrajeto(posicoesCruas, origem, parametros);
+    const veiculo = { placa: placa || cargas[0]?.placa || 'X', ...t };
+    const { resultados } = cruzarFrota({ veiculos: [veiculo], cargas, origem, parametros });
+    return { totalPosicoes: t.totalPosicoes, paradas: t.paradas, viagens: t.viagens, resultados };
 }
 
 module.exports = {
@@ -542,9 +612,11 @@ module.exports = {
     separarViagens,
     somarKm,
     clientesDaCarga,
-    atribuirViagens,
     resultadoDaCarga,
+    analisarTrajeto,
+    cruzarFrota,
     processarVeiculo,
+    chavePlaca,
     descartarCoordenadasGenericas,
     diaLocal
 };

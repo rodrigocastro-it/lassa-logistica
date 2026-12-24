@@ -103,3 +103,7 @@ ALTER TABLE rastreio_visitas ADD COLUMN IF NOT EXISTS latitude NUMERIC(10,7);
 ALTER TABLE rastreio_visitas ADD COLUMN IF NOT EXISTS longitude NUMERIC(10,7);
 ALTER TABLE rastreio_visitas ADD COLUMN IF NOT EXISTS coord_origem VARCHAR(15);
 CREATE INDEX IF NOT EXISTS idx_rastreio_paradas_inicio ON rastreio_paradas(inicio_em);
+
+-- Caminhão que de fato fez a carga, pelo GPS (a placa do WiBi muitas
+-- vezes não é a do caminhão que entregou).
+ALTER TABLE rastreio_cargas ADD COLUMN IF NOT EXISTS placa_gps VARCHAR(10);

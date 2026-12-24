@@ -662,3 +662,17 @@ Implementado (migração `013_rastreio_gps.sql`, serviços
 (3 min, 300 m, cerca de 400 m da Lassa), olhando algumas rotas que ela
 conhece. O GPS mostra que o caminhão parou no cliente, não que entregou:
 pra entrega/devolução continuam valendo o WiBi e o controle de devoluções.
+
+**Ajustes depois do primeiro histórico real (2026-12-23, 783 cargas de
+01/09 a 21/12):**
+- A placa da carga no WiBi muitas vezes não é o caminhão que entregou
+  (ex.: 581 clientes de cargas da PNR4402 tiveram parada da PNU7892 por
+  perto). O rastreio agora baixa o trajeto de toda a frota de entrega e
+  cada carga fica com o caminhão que de fato passou nos clientes
+  (`rastreio_cargas.placa_gps`); só concorrem veículos que aparecem como
+  veículo de carga no WiBi, pra carro de vendedor não contar como entrega.
+- Carga acha a viagem até 3 dias depois da data de entrega (carga aberta
+  que sai depois).
+- Coordenada repetida em 3+ clientes (centro da cidade) e endereço com
+  `ed_error` deixam de valer; placa antiga x Mercosul casa com o Point Track.
+- `GET /api/rastreio/diagnostico` mostra o que ficou de fora e por quê.

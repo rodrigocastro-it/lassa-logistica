@@ -321,3 +321,47 @@ test('placa antiga e Mercosul são a mesma', () => {
     assert.deepEqual(variacoesMercosul('UUL8B84'), ['UUL8184']);
     assert.deepEqual(variacoesMercosul('XYZ'), []);
 });
+
+test('placa errada no WiBi: a carga fica com o caminhão que de fato passou nos clientes', () => {
+    const { analisarTrajeto, cruzarFrota } = require('../src/services/rastreioAlgoritmo');
+    const A = ponto(30, 0);
+    const B = ponto(31, 2);
+    const OUTRO = ponto(-25, 5);
+    const rota = (destino) => gerarTrajeto('2026-12-22T06:00:00', [
+        { parado: true, minutos: 10 },
+        { para: destino, minutos: 40 },
+        { parado: true, minutos: 25 },
+        { para: ORIGEM, minutos: 40 },
+        { parado: true, minutos: 10 }
+    ]);
+    const veiculos = [
+        { placa: 'PNR4402', ...analisarTrajeto(rota(OUTRO), ORIGEM) },
+        { placa: 'PNU7892', ...analisarTrajeto([
+            ...gerarTrajeto('2026-12-22T06:00:00', [
+                { parado: true, minutos: 10 },
+                { para: A, minutos: 40 },
+                { parado: true, minutos: 20 },
+                { para: B, minutos: 5 },
+                { parado: true, minutos: 15 },
+                { para: ORIGEM, minutos: 40 },
+                { parado: true, minutos: 10 }
+            ])
+        ], ORIGEM) }
+    ];
+    const vendaDe = (cl, p) => ({ vdCodigo: cl, clCodigo: cl, clienteNome: `C${cl}`, coordenadas: [p] });
+    const { resultados } = cruzarFrota({
+        veiculos,
+        cargas: [
+            { caId: 1, dataEntrega: '2026-12-22', placa: 'PNR4402', vendas: [vendaDe(1, A), vendaDe(2, B)] },
+            { caId: 2, dataEntrega: '2026-12-22', placa: null, vendas: [vendaDe(3, OUTRO)] }
+        ],
+        origem: ORIGEM
+    });
+    const [c1, c2] = resultados;
+    assert.equal(c1.placaGps, 'PNU7892');
+    assert.equal(c1.placaDivergente, true);
+    assert.equal(c1.visitados, 2);
+    // carga sem placa no WiBi também é achada
+    assert.equal(c2.placaGps, 'PNR4402');
+    assert.equal(c2.visitados, 1);
+});
