@@ -341,13 +341,60 @@ router.get('/frota-ao-vivo', asyncHandler(async (req, res) => {
     );
     const chave = (p) => (p || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
     const { posPorChave, erro } = await posicoesAoVivo(frota.rows.map((f) => f.chave));
+    const nomes = await motoristasPorPlaca(hoje);
     const veiculos = frota.rows.map((f) => {
         const pos = posPorChave.get(f.chave) || variacoesMercosul(f.chave).map((k) => posPorChave.get(k)).find(Boolean) || null;
         const daPlaca = (c) => [c.placa_gps, ...(c.outras_placas || '').split(',')].some((p) => chave(p) === f.chave);
         const carga = cargas.rows.find((c) => c.situacao === 'ok' && daPlaca(c)) || null;
-        return { placa: f.placa, posicao: pos, carga };
+        const motorista = pos?.motorista || nomes.app.get(f.chave) || nomes.cadastro.get(f.chave) || null;
+        return { placa: f.placa, motorista, posicao: pos, carga };
     });
     res.json({ origem, atualizadoEm: new Date().toISOString(), erro, veiculos, cargasHoje: cargas.rows });
+}));
+
+// Nomes dos motoristas por placa: quem assumiu a rota no app hoje e o
+// cadastro fixo da torre (tabela motorista_por_caminhao).
+async function motoristasPorPlaca(hoje) {
+    const app = await pool.query(
+        `SELECT regexp_replace(upper(c.veiculo_placa), '[^A-Z0-9]', '', 'g') AS chave, m.nome
+         FROM cargas c JOIN motoristas m ON m.id = c.motorista_id
+         WHERE c.data_entrega = $1 AND c.veiculo_placa IS NOT NULL
+         ORDER BY c.id`,
+        [hoje]
+    ).catch(() => ({ rows: [] }));
+    const cad = await pool.query('SELECT placa_chave AS chave, motorista AS nome FROM motorista_por_caminhao WHERE motorista IS NOT NULL');
+    return { app: new Map(app.rows.map((r) => [r.chave, r.nome])), cadastro: new Map(cad.rows.map((r) => [r.chave, r.nome])) };
+}
+
+// Caminhões da frota de entrega (placas das cargas dos últimos 90 dias)
+// com o motorista cadastrado de cada um.
+router.get('/motoristas', asyncHandler(async (req, res) => {
+    const r = await pool.query(
+        `WITH f AS (
+            SELECT regexp_replace(upper(p), '[^A-Z0-9]', '', 'g') AS chave, MAX(p) AS placa, COUNT(*) AS cargas, MAX(d) AS ultima
+            FROM (SELECT placa_gps AS p, data_entrega AS d FROM rastreio_cargas WHERE data_entrega >= current_date - 90
+                  UNION ALL SELECT placa, data_entrega FROM rastreio_cargas WHERE data_entrega >= current_date - 90 AND placa_gps IS NULL) x
+            WHERE p IS NOT NULL GROUP BY 1
+         )
+         SELECT COALESCE(f.chave, m.placa_chave) AS chave, COALESCE(m.placa, f.placa) AS placa, m.motorista,
+                COALESCE(f.cargas, 0) AS cargas, to_char(f.ultima, 'YYYY-MM-DD') AS ultima_carga
+         FROM f FULL JOIN motorista_por_caminhao m ON m.placa_chave = f.chave
+         ORDER BY COALESCE(f.cargas, 0) DESC, 2`
+    );
+    res.json(r.rows);
+}));
+
+router.put('/motoristas/:placa', asyncHandler(async (req, res) => {
+    const placa = String(req.params.placa || '').toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 10);
+    const chave = placa.replace(/-/g, '');
+    if (chave.length < 7) return res.status(400).json({ erro: 'Placa inválida.' });
+    const motorista = String(req.body?.motorista || '').trim().slice(0, 100) || null;
+    await pool.query(
+        `INSERT INTO motorista_por_caminhao (placa_chave, placa, motorista) VALUES ($1, $2, $3)
+         ON CONFLICT (placa_chave) DO UPDATE SET motorista = EXCLUDED.motorista, atualizado_em = now()`,
+        [chave, placa, motorista]
+    );
+    res.json({ ok: true, placa, motorista });
 }));
 
 // Cadastro a corrigir: clientes que aparecem nas cargas sem coordenada,

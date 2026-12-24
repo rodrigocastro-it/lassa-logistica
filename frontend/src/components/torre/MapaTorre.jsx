@@ -2,12 +2,15 @@ import React, { useEffect, useRef } from 'react';
 import L from 'leaflet';
 
 // Mapa genérico da torre (OpenStreetMap, gratuito). Recebe:
-//  - caminhoes: [{ lat, lng, rotulo, cor, popup }]  -> marcador com a placa
+//  - caminhoes: [{ lat, lng, rotulo, nome, cor, popup }] -> marcador com o
+//    nome do motorista (se houver) e a placa embaixo, menor
 //  - pontos:    [{ lat, lng, cor, popup, raio }]    -> clientes / paradas
 //  - linhas:    [{ pontos: [[lat,lng]...], cor }]   -> trajeto do GPS
 //  - base:      { lat, lng }                         -> Lassa
 // Enquadra tudo na primeira carga de dados (e quando `chaveEnquadrar` muda);
 // depois respeita o zoom que a pessoa escolheu.
+const escapar = (t) => String(t ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+
 export default function MapaTorre({ caminhoes = [], pontos = [], linhas = [], base, altura = '420px', chaveEnquadrar }) {
     const divRef = useRef(null);
     const mapRef = useRef(null);
@@ -76,8 +79,12 @@ export default function MapaTorre({ caminhoes = [], pontos = [], linhas = [], ba
                 icon: L.divIcon({
                     className: '',
                     iconSize: null,
-                    html: `<div style="width:max-content;display:flex;align-items:center;gap:4px;background:#fff;border:2px solid ${c.cor};border-radius:999px;padding:2px 8px 2px 4px;font:600 11px Satoshi,sans-serif;color:#243D5A;white-space:nowrap;box-shadow:0 1px 4px rgba(0,0,0,.25)"><span style="width:10px;height:10px;border-radius:999px;background:${c.cor}"></span>${c.rotulo}</div>`,
-                    iconAnchor: [10, 12]
+                    html: `<div style="width:max-content;display:flex;align-items:center;gap:5px;background:#fff;border:2px solid ${c.cor};border-radius:10px;padding:${c.nome ? '2px 8px 3px 5px' : '2px 8px 2px 4px'};font-family:Satoshi,sans-serif;color:#243D5A;white-space:nowrap;box-shadow:0 1px 4px rgba(0,0,0,.25)"><span style="width:10px;height:10px;border-radius:999px;background:${c.cor};flex-shrink:0"></span>${
+                        c.nome
+                            ? `<span style="display:flex;flex-direction:column;line-height:1.1"><span style="font-weight:600;font-size:12px">${escapar(c.nome)}</span><span style="font-weight:500;font-size:10px;color:#6B7280">${escapar(c.rotulo)}</span></span>`
+                            : `<span style="font-weight:600;font-size:11px">${escapar(c.rotulo)}</span>`
+                    }</div>`,
+                    iconAnchor: [10, c.nome ? 16 : 12]
                 }),
                 zIndexOffset: 1000
             }).addTo(camada);

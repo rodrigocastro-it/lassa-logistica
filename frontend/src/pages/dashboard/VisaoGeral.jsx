@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { api } from '../../services/api';
 import MapaTorre from '../../components/torre/MapaTorre';
 import { BarraEntrega, Cartao, COR, LegendaEntrega, Numero, Selo } from '../../components/torre/Ui';
-import { dataPointTrack, hojeLocal, hora, placaBonita } from '../../utils/formato';
+import { dataPointTrack, hojeLocal, hora, nomeCurto, placaBonita } from '../../utils/formato';
 
 // Distância simples em metros (só pra saber se o caminhão está na base).
 function distM(a, b) {
@@ -22,6 +22,8 @@ function estadoCaminhao(v, base) {
     return { chave: 'parado', rotulo: 'parado fora da base' };
 }
 
+const rotuloCurto = (v) => (v.motorista ? `${nomeCurto(v.motorista)} (${placaBonita(v.placa)})` : placaBonita(v.placa));
+
 export default function VisaoGeral() {
     const [dados, setDados] = useState(null);
     const [erro, setErro] = useState(null);
@@ -39,6 +41,11 @@ export default function VisaoGeral() {
         () => (dados?.veiculos || []).map((v) => ({ ...v, estado: estadoCaminhao(v, base) })),
         [dados, base]
     );
+    const motoristaDe = (placa) => {
+        const k = (placa || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
+        const v = veiculos.find((x) => x.placa.replace(/[^A-Z0-9]/gi, '').toUpperCase() === k);
+        return v?.motorista ? nomeCurto(v.motorista) : null;
+    };
     const cargasHoje = (dados?.cargasHoje || []).filter((c) => c.data_entrega === hoje || c.em_andamento);
     const emRota = cargasHoje.filter((c) => c.em_andamento);
     const conta = (k) => veiculos.filter((v) => v.estado.chave === k).length;
@@ -54,8 +61,9 @@ export default function VisaoGeral() {
             lat: v.posicao.latitude,
             lng: v.posicao.longitude,
             rotulo: placaBonita(v.placa),
+            nome: nomeCurto(v.motorista),
             cor: COR[v.estado.chave],
-            popup: `<b>${placaBonita(v.placa)}</b><br>${v.estado.rotulo}<br>` +
+            popup: `<b>${v.motorista ? `${nomeCurto(v.motorista)} · ` : ''}${placaBonita(v.placa)}</b><br>${v.estado.rotulo}<br>` +
                 (v.carga ? `Carga #${v.carga.wibi_ca_id} · ${v.carga.visitados}/${v.carga.clientes_total} clientes<br>` : '') +
                 `<small>posição de ${v.posicao.atualizadoEm || '—'}</small>`
         }));
@@ -85,8 +93,8 @@ export default function VisaoGeral() {
                     <div className="p-3">
                         <MapaTorre caminhoes={caminhoes} base={base} altura="460px" />
                         <p className="text-xs text-gray-500 mt-2 px-1">
-                            <b className="font-medium text-gray-600">Na Lassa:</b> {naBase.length ? naBase.map((v) => placaBonita(v.placa)).join(', ') : 'nenhum'}
-                            {semSinal.length > 0 && <> · <b className="font-medium text-gray-600">Sem sinal:</b> {semSinal.map((v) => placaBonita(v.placa)).join(', ')}</>}
+                            <b className="font-medium text-gray-600">Na Lassa:</b> {naBase.length ? naBase.map(rotuloCurto).join(', ') : 'nenhum'}
+                            {semSinal.length > 0 && <> · <b className="font-medium text-gray-600">Sem sinal:</b> {semSinal.map(rotuloCurto).join(', ')}</>}
                         </p>
                         <div className="flex flex-wrap gap-3 text-xs text-gray-500 mt-1 px-1">
                             {legenda.map(([k, t]) => (
@@ -114,6 +122,7 @@ export default function VisaoGeral() {
                                     <Selo situacao={c.em_andamento ? 'andamento' : c.situacao} />
                                 </div>
                                 <p className="text-xs text-gray-500 mb-1.5">
+                                    {motoristaDe(c.placa_gps || c.placa) && <b className="font-medium text-gray-700">{motoristaDe(c.placa_gps || c.placa)} · </b>}
                                     {placaBonita(c.placa_gps || c.placa)} · saiu {hora(c.saida_base_em)}
                                     {c.retorno_base_em ? ` · voltou ${hora(c.retorno_base_em)}` : ''} · {c.visitados}/{c.clientes_total} clientes
                                 </p>

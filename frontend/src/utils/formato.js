@@ -57,3 +57,13 @@ export const mesmaPlaca = (a, b) =>
 
 // "PNU7892, ORZ4469" -> "PNU-7892, ORZ-4469"
 export const listaPlacas = (texto) => (texto || '').split(',').map((p) => p.trim()).filter(Boolean).map(placaBonita).join(', ');
+
+// "JOSE CARLOS DA SILVA" -> "José Silva"? Sem acento a gente não adivinha:
+// fica "Jose Silva" (primeiro e último nome, com inicial maiúscula).
+export function nomeCurto(nome) {
+    const partes = (nome || '').trim().split(/\s+/).filter(Boolean);
+    if (partes.length === 0) return '';
+    const cap = (p) => p.charAt(0).toUpperCase() + p.slice(1).toLowerCase();
+    const sem = partes.filter((p, i) => i === 0 || !/^(da|de|do|das|dos|e)$/i.test(p));
+    return (sem.length > 1 ? [sem[0], sem[sem.length - 1]] : sem).map(cap).join(' ');
+}

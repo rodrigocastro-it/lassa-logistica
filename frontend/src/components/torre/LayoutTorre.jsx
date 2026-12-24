@@ -22,6 +22,7 @@ const MENU = [
         { to: '/dashboard/devolucoes', rotulo: 'Devoluções', icone: 'M9 14L4 9l5-5M4 9h11a5 5 0 010 10h-3' }
     ] },
     { grupo: 'Cadastro', itens: [
+        { to: '/dashboard/motoristas', rotulo: 'Motoristas e caminhões', icone: 'M16 7a4 4 0 11-8 0 4 4 0 018 0zM4 21v-1a7 7 0 0114 0v1' },
         { to: '/dashboard/cadastro', rotulo: 'Clientes e endereços', icone: 'M12 21s-7-6.2-7-11a7 7 0 1114 0c0 4.8-7 11-7 11zm0-8a3 3 0 100-6 3 3 0 000 6z' }
     ] }
 ];

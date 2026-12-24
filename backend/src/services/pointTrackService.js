@@ -141,7 +141,7 @@ async function obterPosicaoPorPlaca(placa) {
         velocidadeKmh: posicao.velocidade != null ? parseFloat(posicao.velocidade) : null,
         ignicaoLigada: !!posicao.ignicao,
         direcaoGraus: posicao.direcao != null ? parseFloat(posicao.direcao) : null,
-        motorista: posicao.motorista || null,
+        motorista: nomeMotorista(posicao.motorista),
         atualizadoEm: posicao.transmissao_datahora || null
     };
 }
@@ -176,6 +176,15 @@ async function obterPosicoesDoDia(placa, data) {
     return dados.posicionamentos || [];
 }
 
+// A Point Track pode mandar o motorista como texto ou como objeto (quando a
+// identificação de motorista está ligada no rastreador).
+function nomeMotorista(m) {
+    if (!m) return null;
+    if (typeof m === 'string') return m.trim() || null;
+    const nome = m.nome || m.Motorista?.nome || m.name;
+    return typeof nome === 'string' && nome.trim() ? nome.trim() : null;
+}
+
 /**
  * Última posição de todos os veículos numa consulta só (GET do manual:
  * "retorna o último posicionamento de cada veículo da empresa"). Chave é a
@@ -203,6 +212,7 @@ async function obterPosicoesFrota() {
             longitude: lng,
             velocidadeKmh: p.velocidade != null ? parseFloat(p.velocidade) : null,
             ignicaoLigada: p.ignicao === true || p.ignicao === '1' || p.ignicao === 1,
+            motorista: nomeMotorista(p.motorista),
             atualizadoEm: p.transmissao_datahora || null
         });
     }

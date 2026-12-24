@@ -92,5 +92,8 @@ export const api = {
     rastreioIndicadores: (de, ate) => request(`/rastreio/indicadores?de=${de}&ate=${ate}`, { auth: false }),
     rastreioClientes: (de, ate, minVisitas = 2) =>
         request(`/rastreio/clientes?de=${de}&ate=${ate}&min_visitas=${minVisitas}`, { auth: false }),
+    rastreioMotoristas: () => request('/rastreio/motoristas', { auth: false }),
+    salvarMotoristaCaminhao: (placa, motorista) =>
+        request(`/rastreio/motoristas/${encodeURIComponent(placa)}`, { method: 'PUT', body: { motorista }, auth: false }),
     rastreioCadastro: (de, ate) => request(`/rastreio/cadastro?de=${de}&ate=${ate}`, { auth: false })
 };

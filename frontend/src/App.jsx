@@ -21,6 +21,7 @@ import EntregasGps from './pages/dashboard/EntregasGps';
 import CargaGps from './pages/dashboard/CargaGps';
 import IndicadoresGps from './pages/dashboard/IndicadoresGps';
 import Cadastro from './pages/dashboard/Cadastro';
+import Motoristas from './pages/dashboard/Motoristas';
 
 function RotaPrivada({ children }) {
     const { motorista } = useAuth();
@@ -51,6 +52,7 @@ export default function App() {
                         <Route path="indicadores-gps" element={<IndicadoresGps />} />
                         <Route path="devolucoes" element={<Devolucoes />} />
                         <Route path="cadastro" element={<Cadastro />} />
+                        <Route path="motoristas" element={<Motoristas />} />
                     </Route>
 
                     <Route path="*" element={<Navigate to="/login" replace />} />
