@@ -8,6 +8,10 @@ lá e registre aqui o que mudou.
 - **Média** (2.1.0): função nova.
 - **Menor** (2.0.1): correção.
 
+## 2.0.1 (24/12/2026)
+
+- Placas dos caminhões extras da carga com traço (PNU-7892), como as demais.
+
 ## 2.0.0 (24/12/2026)
 
 - Torre de controle nova: menu lateral, mapa da frota ao vivo, entregas

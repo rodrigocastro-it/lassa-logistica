@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { api } from '../../services/api';
 import MapaTorre from '../../components/torre/MapaTorre';
 import { BarraEntrega, Cartao, COR, Numero, Selo } from '../../components/torre/Ui';
-import { diaHora, diaMes, hora, mesmaPlaca, minutos, numero, placaBonita } from '../../utils/formato';
+import { diaHora, diaMes, hora, mesmaPlaca, minutos, numero, placaBonita, listaPlacas } from '../../utils/formato';
 
 const dinheiro = (v) => (v == null ? '' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }));
 
@@ -83,7 +83,7 @@ export default function CargaGps() {
                     </h2>
                     <p className="text-sm text-gray-500">
                         Entrega {diaMes(carga.data_entrega)} · {carga.roteiro || 'sem roteiro'} · caminhão {placaBonita(carga.placa_gps || carga.placa)}
-                        {carga.outras_placas && ` + ${carga.outras_placas}`}
+                        {carga.outras_placas && ` + ${listaPlacas(carga.outras_placas)}`}
                         {carga.placa_gps && carga.placa && !mesmaPlaca(carga.placa, carga.placa_gps) && (
                             <span className="text-yellow-700"> (no WiBi está {placaBonita(carga.placa)})</span>
                         )}

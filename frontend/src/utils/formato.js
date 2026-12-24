@@ -54,3 +54,6 @@ export function placaBonita(p) {
 
 export const mesmaPlaca = (a, b) =>
     !!a && !!b && a.replace(/[^A-Z0-9]/gi, '').toUpperCase() === b.replace(/[^A-Z0-9]/gi, '').toUpperCase();
+
+// "PNU7892, ORZ4469" -> "PNU-7892, ORZ-4469"
+export const listaPlacas = (texto) => (texto || '').split(',').map((p) => p.trim()).filter(Boolean).map(placaBonita).join(', ');

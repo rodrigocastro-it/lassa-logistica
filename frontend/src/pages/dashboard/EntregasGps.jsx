@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../services/api';
 import { BarraEntrega, Cartao, LegendaEntrega, Numero, Selo } from '../../components/torre/Ui';
-import { hojeLocal, hora, mesmaPlaca, numero, placaBonita, somarDias, diaMes } from '../../utils/formato';
+import { hojeLocal, hora, mesmaPlaca, numero, placaBonita, somarDias, diaMes, listaPlacas } from '../../utils/formato';
 
 // Todas as cargas despachadas no WiBi num período, com o que o GPS mediu.
 export default function EntregasGps() {
@@ -67,7 +67,7 @@ export default function EntregasGps() {
                                     </td>
                                     <td className="px-3 py-2.5 whitespace-nowrap">
                                         {placaBonita(c.placa_gps || c.placa)}
-                                        {c.outras_placas && <span className="text-xs text-gray-400"> + {c.outras_placas}</span>}
+                                        {c.outras_placas && <span className="text-xs text-gray-400"> + {listaPlacas(c.outras_placas)}</span>}
                                         {c.placa_gps && c.placa && !mesmaPlaca(c.placa, c.placa_gps) && (
                                             <p className="text-[11px] text-yellow-700">no WiBi: {placaBonita(c.placa)}</p>
                                         )}
